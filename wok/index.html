@@ -54,7 +54,13 @@ button:focus-visible,.btn:focus-visible{outline:3px solid var(--ink);outline-off
 {
 const W = 640, H = 360;
 const G = 0.22;                       // 1g in px/frame^2 (per substep)
-const SWING = 2.2;                    // rad/s of upward swing that counts as a toss
+const SWING = 2.2;                    // (touch fallback only)
+const PXM = 4300;                     // sim px per meter: the screen is about 15 cm wide
+const ROT_AMP = 30;                   // the swing is felt this many times stronger than real life
+const W_SAT = 2.0;                    // rad/s: faster swings count less and less, so a wild swing doesn't empty the pan
+const AL_DEAD = 8;                    // rad/s^2: slow turns (tilting, bringing the pan back) don't push the rice around
+const KR = G / 9.8 / PXM * ROT_AMP;   // rad/s^2 (or rad^2/s^2) times px  ->  px/frame^2
+const PIV = { x: W + 40, y: 180 };    // the wrist: just past the right edge of the screen
 const N = 470, r = 3.3, D = r * 2;
 const wok = { cx: W / 2, cy: 30, R: 250, rimY: 180 };
 const CELL = D, GX = Math.ceil(W / CELL) + 1, GY = Math.ceil(H / CELL) + 1;
@@ -82,9 +88,13 @@ reset();
 
 // gx, gy: effective gravity; lift: extra vertical push that grows with distance from the handle (right edge),
 // because the hand swings the pan around the wrist
-function step(gx, gy, lift = 0) {
+// al, w2: the phone's angular acceleration and angular speed squared (turning in the screen plane, counterclockwise +).
+// In the pan's frame each grain feels the swing around the wrist: -al x r (Euler) and w^2 r (centrifugal).
+function step(gx, gy, lift = 0, al = 0, w2 = 0) {
+  const ka = al * KR, kw = w2 * KR;
   for (let i = 0; i < N; i++) {
-    vx[i] += gx; vy[i] += gy + lift * (0.6 + 0.8 * (W - x[i]) / W); vx[i] *= 0.997; vy[i] *= 0.997;
+    const rx = x[i] - PIV.x, ry = y[i] - PIV.y;
+    vx[i] += gx - ka * ry + kw * rx; vy[i] += gy + ka * rx + kw * ry + lift * (0.6 + 0.8 * (W - x[i]) / W); vx[i] *= 0.997; vy[i] *= 0.997;
     const sp = vx[i] * vx[i] + vy[i] * vy[i]; if (sp > 196) { const f = 14 / Math.sqrt(sp); vx[i] *= f; vy[i] *= f; }
     const py = y[i]; x[i] += vx[i]; y[i] += vy[i];
     if (lost[i]) continue;
@@ -129,27 +139,29 @@ function step(gx, gy, lift = 0) {
 
 // ---------- input ----------
 let sensor = null, motionSign = null, pulse = [];
-const gyro = { w: 0, peak: 0, armed: true, last: 0 }, glp = { x: 0, y: 9.8, ok: false };
+const gyro = { w: 0, al: 0, t: 0 }, grav = { x: 0, y: 1, ok: false };
 addEventListener('devicemotion', e => {
   const g = e.accelerationIncludingGravity; if (!g || g.x == null) return;
   const a = e.acceleration || {};
   const oa = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * Math.PI / 180;
   if (motionSign === null) { const [, sy] = rot(-g.x, g.y, -oa); motionSign = Math.abs(sy) > 3 ? Math.sign(sy) : 1; }
   let [ax, ay] = rot(-g.x * motionSign, g.y * motionSign, -oa);   // device axes to screen axes
-  let [lx, ly] = rot(-(a.x || 0) * motionSign, (a.y || 0) * motionSign, -oa);
-  // slow part = which way is down (tilting the pan); fast part is read as a gesture below
-  if (!glp.ok) { glp.x = ax; glp.y = ay; glp.ok = true; } else { glp.x += (ax - glp.x) * 0.15; glp.y += (ay - glp.y) * 0.15; }
-  // gyro: rotationRate.alpha is deg/s counterclockwise as you look at the screen.
-  // Holding the right end and flicking the left end up turns the phone clockwise (negative).
+  // gyro: rotationRate.alpha is deg/s, counterclockwise as you look at the screen
   const now = performance.now(), rr = e.rotationRate || {}, w = (rr.alpha || 0) * Math.PI / 180;
-  const up = Math.max(-w, -ly / 4);            // swing speed, or a straight upward jerk of the whole phone
-  if (gyro.armed && up > SWING && now - gyro.last > 300) { gyro.armed = false; gyro.peak = up; }
-  if (!gyro.armed) {
-    gyro.peak = Math.max(gyro.peak, up);
-    if (up < SWING * 0.5) { toss(1 + 0.25 * Math.min(1, (gyro.peak - SWING) / (3 * SWING))); gyro.armed = true; gyro.last = now; }
+  const dt = gyro.t ? Math.max(0.008, Math.min(0.05, (now - gyro.t) / 1000)) : 0.016;
+  // which way is down: follow the gyro, and slowly correct toward the accelerometer
+  if (!grav.ok) { const l = Math.hypot(ax, ay) || 1; grav.x = ax / l; grav.y = ay / l; grav.ok = true; }
+  else {
+    [grav.x, grav.y] = rot(grav.x, grav.y, w * dt);
+    const l = Math.hypot(ax, ay) || 1; grav.x += (ax / l - grav.x) * 0.03; grav.y += (ay / l - grav.y) * 0.03;
+    const m = Math.hypot(grav.x, grav.y) || 1; grav.x /= m; grav.y /= m;
   }
-  sensor = { gx: glp.x / 9.8, gy: glp.y / 9.8, t: now };
-  if ($('sensor').dataset.on !== '1') { $('sensor').dataset.on = '1'; $('sensor').textContent = '傾きセンサー: ON'; $('hint').textContent = '右端を持って、左側をクイッと振り上げる'; }
+  const ws = w / Math.cbrt(1 + Math.abs(w / W_SAT) ** 3); // the swing speed the rice feels: as is when slow, capped near W_SAT
+  const al = Math.max(-400, Math.min(400, (ws - gyro.w) / dt));
+  gyro.al = gyro.al * 0.4 + al * 0.6; gyro.w = ws; gyro.t = now;
+  const ale = Math.sign(gyro.al) * Math.max(0, Math.abs(gyro.al) - AL_DEAD);
+  sensor = { gx: grav.x, gy: grav.y, al: ale, w2: ws * ws, t: now };
+  if ($('sensor').dataset.on !== '1') { $('sensor').dataset.on = '1'; $('sensor').textContent = '傾きセンサー: ON'; $('hint').textContent = '右端を持って、左側をクイッと振り上げてピタッと止める'; }
 });
 function toss(s = 1) { // a wok toss: press the rice into the pan, then snap so it flies; s = how hard
   pulse = [];
@@ -252,12 +264,12 @@ function draw(shake) {
 
 let last = performance.now();
 function frame(now) {
-  let gx = 0, gy = 1, lift = 0;
-  if (sensor && now - sensor.t < 500) { gx = sensor.gx; gy = sensor.gy; }
+  let gx = 0, gy = 1, lift = 0, al = 0, w2 = 0;
+  if (sensor && now - sensor.t < 500) { gx = sensor.gx; gy = sensor.gy; al = sensor.al; w2 = sensor.w2; }
   if (pulse.length) { const p = pulse.shift(); gx += p[0]; lift = p[2]; }
-  const dyn = Math.min(1, Math.abs(lift) / 2 + Math.hypot(gx, gy - 1));
+  const dyn = Math.min(1, Math.abs(lift) / 2 + Math.hypot(gx, gy - 1) + Math.abs(al) / 60);
   flame += (Math.min(1, dyn) - flame) * 0.1;
-  step(gx * G, gy * G, lift * G); step(gx * G, gy * G, lift * G);
+  step(gx * G, gy * G, lift * G, al, w2); step(gx * G, gy * G, lift * G, al, w2);
   let up = 0, inside = 0; for (let i = 0; i < N; i++) if (!lost[i]) { inside++; if (y[i] < wok.rimY - 25) up++; }
   if (!air && up > inside * 0.25) { air = true; if (playing) tosses++; }
   if (air && up < inside * 0.05) air = false;
@@ -272,7 +284,7 @@ function frame(now) {
     $('cook').textContent = `ちょうど ${d.good}%・焦げ ${d.burnt}%`;
     if (left <= 0) finish();
   }
-  draw(Math.max(-14, Math.min(14, (gy - 1 + lift) * 6)));
+  draw(Math.max(-14, Math.min(14, (gy - 1 + lift - al / 40) * 6)));
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

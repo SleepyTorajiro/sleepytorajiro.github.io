@@ -58,6 +58,7 @@ const SWING = 2.2;                    // (touch fallback only)
 const PXM = 4300;                     // sim px per meter: the screen is about 15 cm wide
 const ROT_AMP = 30;                   // the swing is felt this many times stronger than real life
 const W_SAT = 2.0;                    // rad/s: faster swings count less and less, so a wild swing doesn't empty the pan
+const SMOOTH = 0.75;                  // how much of a sudden stop carries over to the next frames
 const AL_DEAD = 8;                    // rad/s^2: slow turns (tilting, bringing the pan back) don't push the rice around
 const KR = G / 9.8 / PXM * ROT_AMP;   // rad/s^2 (or rad^2/s^2) times px  ->  px/frame^2
 const PIV = { x: W + 40, y: 180 };    // the wrist: just past the right edge of the screen
@@ -73,13 +74,14 @@ const lost = new Uint8Array(N), col = new Uint8Array(N), ang = new Float32Array(
 const HEAT = 1 / 2000;                // heat gained per substep while touching the hot bottom (1 = burnt)
 let cooking = false;
 const head = new Int32Array(GX * GY), nxt = new Int32Array(N);
+const kf = new Float32Array(N); // each grain catches the swing a bit differently, so the rice scatters instead of moving as one lump
 function reset() {
   let k = 0;
   for (let yy = wok.cy + wok.R - r - 2; k < N; yy -= D * 0.95)
     for (let xx = r; xx < W && k < N; xx += D * 0.95) {
       const dx = xx - wok.cx, dy = yy - wok.cy;
       if (Math.hypot(dx, dy) < wok.R - r - 1 && yy > wok.rimY - 60) {
-        x[k] = xx + Math.random(); y[k] = yy; vx[k] = vy[k] = 0; lost[k] = 0; ang[k] = Math.random() * 3; heat[k] = 0;
+        kf[k] = 0.6 + 0.8 * Math.random(); x[k] = xx + Math.random(); y[k] = yy; vx[k] = vy[k] = 0; lost[k] = 0; ang[k] = Math.random() * 3; heat[k] = 0;
         const q = Math.random(); col[k] = q < 0.72 ? 0 : q < 0.87 ? 1 : q < 0.94 ? 2 : 3; k++;
       }
     }
@@ -94,7 +96,7 @@ function step(gx, gy, lift = 0, al = 0, w2 = 0) {
   const ka = al * KR, kw = w2 * KR;
   for (let i = 0; i < N; i++) {
     const rx = x[i] - PIV.x, ry = y[i] - PIV.y;
-    vx[i] += gx - ka * ry + kw * rx; vy[i] += gy + ka * rx + kw * ry + lift * (0.6 + 0.8 * (W - x[i]) / W); vx[i] *= 0.997; vy[i] *= 0.997;
+    const k = kf[i]; vx[i] += gx + k * (-ka * ry + kw * rx); vy[i] += gy + k * (ka * rx + kw * ry) + lift * (0.6 + 0.8 * (W - x[i]) / W); vx[i] *= 0.997; vy[i] *= 0.997;
     const sp = vx[i] * vx[i] + vy[i] * vy[i]; if (sp > 196) { const f = 14 / Math.sqrt(sp); vx[i] *= f; vy[i] *= f; }
     const py = y[i]; x[i] += vx[i]; y[i] += vy[i];
     if (lost[i]) continue;
@@ -158,9 +160,9 @@ addEventListener('devicemotion', e => {
   }
   const ws = w / Math.cbrt(1 + Math.abs(w / W_SAT) ** 3); // the swing speed the rice feels: as is when slow, capped near W_SAT
   const al = Math.max(-400, Math.min(400, (ws - gyro.w) / dt));
-  gyro.al = gyro.al * 0.4 + al * 0.6; gyro.w = ws; gyro.t = now;
-  const ale = Math.sign(gyro.al) * Math.max(0, Math.abs(gyro.al) - AL_DEAD);
-  sensor = { gx: grav.x, gy: grav.y, al: ale, w2: ws * ws, t: now };
+  const ale = Math.sign(al) * Math.max(0, Math.abs(al) - AL_DEAD); // ignore slow turns
+  gyro.al = gyro.al * SMOOTH + ale * (1 - SMOOTH); gyro.w = ws; gyro.t = now; // spread a sudden stop over a few frames
+  sensor = { gx: grav.x, gy: grav.y, al: gyro.al, w2: ws * ws, t: now };
   if ($('sensor').dataset.on !== '1') { $('sensor').dataset.on = '1'; $('sensor').textContent = '傾きセンサー: ON'; $('hint').textContent = '右端を持って、左側をクイッと振り上げてピタッと止める'; }
 });
 function toss(s = 1) { // a wok toss: press the rice into the pan, then snap so it flies; s = how hard
@@ -178,7 +180,8 @@ async function askMotion() { try { if (typeof DeviceMotionEvent !== 'undefined' 
 // ---------- game ----------
 let playing = false, counting = false, tCount = 0, tEnd = 0, tosses = 0, air = false, flame = 0;
 function start() {
-  reset(); tosses = 0; air = false; playing = false; cooking = false; counting = true; tCount = performance.now() + 3000;
+  reset(); for (let i = 0; i < 240; i++) step(0, G); // let the rice settle before the countdown
+  tosses = 0; air = false; playing = false; cooking = false; counting = true; tCount = performance.now() + 3000;
   $('start').hidden = true; $('done').hidden = true; $('retry').hidden = false; $('count').hidden = false; $('count').textContent = '3';
   $('time').textContent = '30.0';
 }
@@ -269,7 +272,8 @@ function frame(now) {
   if (pulse.length) { const p = pulse.shift(); gx += p[0]; lift = p[2]; }
   const dyn = Math.min(1, Math.abs(lift) / 2 + Math.hypot(gx, gy - 1) + Math.abs(al) / 60);
   flame += (Math.min(1, dyn) - flame) * 0.1;
-  step(gx * G, gy * G, lift * G, al, w2); step(gx * G, gy * G, lift * G, al, w2);
+  if (counting) { pulse = []; } // hold still until the countdown ends
+  else { step(gx * G, gy * G, lift * G, al, w2); step(gx * G, gy * G, lift * G, al, w2); }
   let up = 0, inside = 0; for (let i = 0; i < N; i++) if (!lost[i]) { inside++; if (y[i] < wok.rimY - 25) up++; }
   if (!air && up > inside * 0.25) { air = true; if (playing) tosses++; }
   if (air && up < inside * 0.05) air = false;

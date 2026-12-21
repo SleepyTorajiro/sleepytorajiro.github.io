@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>水没スマホの水抜き</title>
+<meta name="claude:search" content="スマホの画面の中に水が入ってしまったという設定の物理ゲームの試作。画面のスマホをドラッグで回し、タップで揺すって、上のダイナミックアイランドから水を抜く。アプリのアイコンが水に浮かび、水は粒子の流体シミュレーションで動く。水没、流体、傾けパズル。">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e8eef4,#0d1117);--ink:light-dark(#10161d,#e9eef4);--sub:light-dark(#4a5662,#9aa7b4);--acc:#1f8bff}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "M PLUS Rounded 1c","Hiragino Maru Gothic ProN",system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#stage{position:fixed;inset:0;display:block;width:100%;height:100%}
+header{position:fixed;top:0;left:0;right:0;padding:12px 16px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;pointer-events:none}
+h1{margin:0;font-size:20px;line-height:1.2}
+#hud{text-align:right;font-variant-numeric:tabular-nums;font-size:15px;color:var(--sub)}
+#hud b{display:block;font-size:26px;color:var(--ink);line-height:1.1}
+#hint{position:fixed;left:0;right:0;bottom:14px;text-align:center;color:var(--sub);font-size:14px;pointer-events:none;padding:0 16px}
+.card{position:fixed;inset:0;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 72%,transparent);backdrop-filter:blur(3px);padding:16px}
+.card[hidden]{display:none}
+.card div{background:var(--bg);border-radius:20px;padding:24px;max-width:340px;text-align:center;box-shadow:0 10px 40px #0004}
+.card h2{margin:0 0 8px;font-size:26px;line-height:1.2}
+.card p{margin:0 0 16px;color:var(--sub)}
+.big{font-size:44px;font-weight:700;color:var(--acc);margin:4px 0 8px;font-variant-numeric:tabular-nums}
+button,.btn{font:inherit;font-weight:700;border:0;border-radius:999px;padding:12px 22px;min-height:44px;background:var(--acc);color:#fff;cursor:pointer;text-decoration:none;display:inline-block;margin:4px}
+button.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px currentColor}
+button:focus-visible,.btn:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<header><h1>水没スマホの水抜き</h1><div id="hud"><b id="pct">100%</b><span id="time">0.0秒</span><br><span id="sensor">傾きセンサー: なし</span></div></header>
+<p id="hint">ドラッグでスマホを回す・タップで揺する</p>
+<section class="card" id="start"><div>
+<h2>スマホが水没しました</h2>
+<p>画面の中に水が入っています。上のダイナミックアイランドから水を抜いてください。</p>
+<button id="go">水を抜く</button>
+</div></section>
+<section class="card" id="done" hidden><div>
+<h2>水抜き完了</h2>
+<div class="big" id="res">0.0秒</div>
+<p id="rank"></p>
+<a class="btn" id="share" href="#" target="_blank" rel="noopener">Xでシェア</a>
+<button class="ghost" id="again">もう一度</button>
+</div></section>
+<script>
+{
+// ===== SIM START =====
+const W = 280, H = 580;               // phone screen in sim units
+const R = 9;                          // particle draw radius
+const HH = 13;                        // interaction radius
+const REST = 1.3, K = 0.5, KN = 1.0, VISC = 0.04;
+const G = 0.1;                         // gravity per substep
+const ISL = { x0: W / 2 - 44, x1: W / 2 + 44, y0: 10, y1: 34 }; // dynamic island drain
+const DRAIN = 1;                      // particles that fit through the island per step
+const CELL = HH, GX = Math.ceil(W / CELL) + 1, GY = Math.ceil(H / CELL) + 1;
+
+function makeSim() {
+  const max = 1800;
+  const s = {
+    n: 0, x: new Float32Array(max), y: new Float32Array(max), px: new Float32Array(max), py: new Float32Array(max),
+    vx: new Float32Array(max), vy: new Float32Array(max), alive: new Uint8Array(max), start: 0,
+    head: new Int32Array(GX * GY), next: new Int32Array(max), drained: [], icons: []
+  };
+  // water fills the lower part
+  const sp = 7.4;
+  for (let y = H - 6; y > H * 0.3 && s.n < max; y -= sp)
+    for (let x = 6 + ((y / sp) % 2) * sp / 2; x < W - 6 && s.n < max; x += sp) {
+      const i = s.n++; s.x[i] = x + Math.random() * 0.5; s.y[i] = y; s.alive[i] = 1;
+    }
+  s.start = s.n;
+  const cols = ['#ff5f57', '#34c759', '#ffcc00', '#5e5ce6', '#ff9f0a', '#30b0c7', '#ff375f', '#64d2ff', '#a2845e', '#bf5af2', '#32d74b', '#0a84ff'];
+  for (let k = 0; k < 12; k++) {
+    s.icons.push({ x: 48 + (k % 4) * 61, y: 120 + Math.floor(k / 4) * 84, vx: 0, vy: 0, r: 22, a: 0, va: 0, c: cols[k], g: k % 6 });
+  }
+  return s;
+}
+
+function rot(x, y, a) { const c = Math.cos(a), si = Math.sin(a); return [x * c - y * si, x * si + y * c]; }
+
+// dTheta: how far the phone rotated this frame (water stays in world, so it turns the other way in phone coords)
+// gx, gy: gravity in phone coords. jolt: optional impulse
+function step(s, dTheta, gx, gy, jolt) {
+  const n = s.n, x = s.x, y = s.y, vx = s.vx, vy = s.vy, px = s.px, py = s.py, al = s.alive;
+  const cx = W / 2, cy = H / 2;
+  if (dTheta) {
+    const c = Math.cos(-dTheta), si = Math.sin(-dTheta);
+    for (let i = 0; i < n; i++) if (al[i]) {
+      const dx = x[i] - cx, dy = y[i] - cy; x[i] = cx + dx * c - dy * si; y[i] = cy + dx * si + dy * c;
+      const ux = vx[i], uy = vy[i]; vx[i] = ux * c - uy * si; vy[i] = ux * si + uy * c;
+    }
+    for (const b of s.icons) {
+      const dx = b.x - cx, dy = b.y - cy; b.x = cx + dx * c - dy * si; b.y = cy + dx * si + dy * c;
+      const ux = b.vx, uy = b.vy; b.vx = ux * c - uy * si; b.vy = ux * si + uy * c; b.a -= dTheta;
+    }
+  }
+  // gravity, viscosity-lite, predict
+  for (let i = 0; i < n; i++) if (al[i]) {
+    vx[i] += gx; vy[i] += gy;
+    if (jolt) { vx[i] += jolt[0] * (0.6 + Math.random() * 0.8); vy[i] += jolt[1] * (0.6 + Math.random() * 0.8); }
+    const sp2 = vx[i] * vx[i] + vy[i] * vy[i]; if (sp2 > 100) { const f = 10 / Math.sqrt(sp2); vx[i] *= f; vy[i] *= f; }
+    px[i] = x[i]; py[i] = y[i]; x[i] += vx[i]; y[i] += vy[i];
+  }
+  // grid
+  const head = s.head, next = s.next; head.fill(-1);
+  for (let i = 0; i < n; i++) if (al[i]) {
+    let gxi = (x[i] / CELL) | 0, gyi = (y[i] / CELL) | 0;
+    gxi = gxi < 0 ? 0 : gxi >= GX ? GX - 1 : gxi; gyi = gyi < 0 ? 0 : gyi >= GY ? GY - 1 : gyi;
+    const c = gxi + gyi * GX; next[i] = head[c]; head[c] = i;
+  }
+  // double density relaxation (Clavet et al.)
+  for (let i = 0; i < n; i++) if (al[i]) {
+    let gxi = (x[i] / CELL) | 0, gyi = (y[i] / CELL) | 0;
+    let rho = 0, rhoN = 0;
+    for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+      const X = gxi + ox, Y = gyi + oy; if (X < 0 || Y < 0 || X >= GX || Y >= GY) continue;
+      for (let j = head[X + Y * GX]; j >= 0; j = next[j]) if (j !== i) {
+        const dx = x[j] - x[i], dy = y[j] - y[i], d2 = dx * dx + dy * dy;
+        if (d2 < HH * HH) { const q = 1 - Math.sqrt(d2) / HH; rho += q * q; rhoN += q * q * q; }
+      }
+    }
+    const P = K * (rho - REST), PN = KN * rhoN;
+    let dxi = 0, dyi = 0;
+    for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+      const X = gxi + ox, Y = gyi + oy; if (X < 0 || Y < 0 || X >= GX || Y >= GY) continue;
+      for (let j = head[X + Y * GX]; j >= 0; j = next[j]) if (j !== i) {
+        const dx = x[j] - x[i], dy = y[j] - y[i], d2 = dx * dx + dy * dy;
+        if (d2 < HH * HH && d2 > 1e-6) {
+          const d = Math.sqrt(d2), q = 1 - d / HH;
+          const D = (P * q + PN * q * q) * 0.5, ux = dx / d, uy = dy / d;
+          x[j] += D * ux; y[j] += D * uy; dxi -= D * ux; dyi -= D * uy;
+          // viscosity: damp relative velocity along the pair
+          const rv = ((vx[i] - vx[j]) * ux + (vy[i] - vy[j]) * uy);
+          if (rv > 0) { const I = q * VISC * rv * 0.5; x[i] -= I * ux; y[i] -= I * uy; x[j] += I * ux; y[j] += I * uy; }
+        }
+      }
+    }
+    x[i] += dxi; y[i] += dyi;
+  }
+  // icons: buoyant bodies
+  for (const b of s.icons) {
+    let sub = 0, cnt = 0;
+    const r2 = (b.r + 8) * (b.r + 8);
+    for (let i = 0; i < n; i++) if (al[i]) {
+      const dx = x[i] - b.x, dy = y[i] - b.y, d2 = dx * dx + dy * dy;
+      if (d2 < r2) {
+        cnt++;
+        const d = Math.sqrt(d2) || 1e-3, m = b.r + 3;
+        if (d < m) { const push = (m - d); x[i] += dx / d * push; y[i] += dy / d * push; b.vx -= dx / d * push * 0.012; b.vy -= dy / d * push * 0.012; }
+      }
+    }
+    sub = Math.min(1, cnt / 20);
+    b.vx += gx * (1 - 1.9 * sub); b.vy += gy * (1 - 1.9 * sub);
+    const damp = sub > 0 ? 0.93 : 0.995; b.vx *= damp; b.vy *= damp;
+    if (jolt) { b.vx += jolt[0] * 0.7; b.vy += jolt[1] * 0.7; b.va += (Math.random() - 0.5) * 0.08; }
+    b.va += (b.vx * 0.002); b.va *= 0.96; b.a += b.va;
+    b.x += b.vx; b.y += b.vy;
+    const lo = b.r, hx = W - b.r, hy = H - b.r;
+    if (b.x < lo) { b.x = lo; b.vx *= -0.3; } if (b.x > hx) { b.x = hx; b.vx *= -0.3; }
+    if (b.y < lo) { b.y = lo; b.vy *= -0.3; } if (b.y > hy) { b.y = hy; b.vy *= -0.3; }
+  }
+  for (let a = 0; a < s.icons.length; a++) for (let c = a + 1; c < s.icons.length; c++) {
+    const A = s.icons[a], B = s.icons[c], dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy), m = A.r + B.r;
+    if (d < m && d > 1e-3) { const p = (m - d) / 2, ux = dx / d, uy = dy / d; A.x -= ux * p; A.y -= uy * p; B.x += ux * p; B.y += uy * p; const rv = (B.vx - A.vx) * ux + (B.vy - A.vy) * uy; if (rv < 0) { A.vx += rv * ux * 0.5; A.vy += rv * uy * 0.5; B.vx -= rv * ux * 0.5; B.vy -= rv * uy * 0.5; } }
+  }
+  // walls, drain, velocity
+  const m = 2; let cap = DRAIN;
+  for (let i = 0; i < n; i++) if (al[i]) {
+    if (x[i] > ISL.x0 && x[i] < ISL.x1 && y[i] < ISL.y1) {
+      if (cap > 0 && y[i] > ISL.y0 - 2) {
+        cap--; al[i] = 0; s.drained.push({ x: x[i], y: ISL.y0 - 4, vx: (x[i] - W / 2) * 0.02, vy: -2 - Math.random() * 2, t: 0 }); continue;
+      }
+      if (y[i] > ISL.y0) { // island is solid: push out to the nearest side
+        const dl = x[i] - ISL.x0, dr = ISL.x1 - x[i], db = ISL.y1 - y[i];
+        if (db < dl && db < dr) y[i] = ISL.y1; else if (dl < dr) x[i] = ISL.x0; else x[i] = ISL.x1;
+      }
+    }
+    if (x[i] < m) x[i] = m + Math.random() * 0.1; else if (x[i] > W - m) x[i] = W - m - Math.random() * 0.1;
+    if (y[i] < m) y[i] = m + Math.random() * 0.1; else if (y[i] > H - m) y[i] = H - m - Math.random() * 0.1;
+    vx[i] = x[i] - px[i]; vy[i] = y[i] - py[i];
+  }
+}
+function remaining(s) { let c = 0; for (let i = 0; i < s.n; i++) c += s.alive[i]; return c; }
+// ===== SIM END =====
+
+const cv = document.getElementById('stage'), ctx = cv.getContext('2d');
+const wc = document.createElement('canvas'), wx = wc.getContext('2d');
+const $ = id => document.getElementById(id);
+let sim = makeSim(), theta = 0, dTheta = 0, scale = 1, dpr = 1, cw = 0, ch = 0;
+let playing = false, t0 = 0, elapsed = 0, jolt = null, motion = null, motionSign = 1;
+const drops = [];
+
+function resize() {
+  dpr = Math.min(2, devicePixelRatio || 1); cw = innerWidth; ch = innerHeight;
+  cv.width = cw * dpr; cv.height = ch * dpr;
+  const diag = Math.hypot(W + 36, H + 36);
+  scale = Math.min(cw / diag, (ch - 110) / diag) * 1.02;
+  scale = Math.max(scale, Math.min(cw / (W + 60), ch / (H + 140)) * 0.62);
+  wc.width = Math.ceil(W * scale * dpr); wc.height = Math.ceil(H * scale * dpr);
+}
+addEventListener('resize', resize); resize();
+
+// pointer: drag to rotate, tap to jolt
+let drag = null;
+function ang(e) { return Math.atan2(e.clientY - (ch / 2 + 20), e.clientX - cw / 2); }
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); drag = { a: ang(e), th: theta, t: performance.now(), moved: 0, x: e.clientX, y: e.clientY }; });
+cv.addEventListener('pointermove', e => {
+  if (!drag) return;
+  let d = ang(e) - drag.a; d = Math.atan2(Math.sin(d), Math.cos(d));
+  target = drag.th + d; drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.x, e.clientY - drag.y));
+});
+cv.addEventListener('pointerup', e => {
+  if (drag && drag.moved < 8 && performance.now() - drag.t < 300) doJolt();
+  drag = null;
+});
+let target = 0;
+addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft') target -= 0.25; else if (e.key === 'ArrowRight') target += 0.25; else if (e.key === ' ') doJolt(); else return;
+  e.preventDefault();
+});
+function doJolt() {
+  const a = Math.random() * Math.PI * 2, [jx, jy] = rot(Math.cos(a) * 3, -Math.abs(Math.sin(a)) * 3 - 1.5, 0);
+  // jolt mostly "up" in world, expressed in phone coords
+  const [lx, ly] = rot(jx, jy, -theta); jolt = [lx, ly];
+  shakeT = 8;
+}
+let shakeT = 0;
+
+// real tilt sensor when the page is opened outside a sandbox
+addEventListener('devicemotion', e => {
+  const g = e.accelerationIncludingGravity; if (!g || g.x == null) return;
+  if (!motion) { motionSign = (Math.abs(g.y) > 3 ? (g.y > 0 ? 1 : -1) : (g.z > 0 ? 1 : -1)); }
+  const oa = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * Math.PI / 180;
+  let ax = -g.x * motionSign, ay = g.y * motionSign; [ax, ay] = rot(ax, ay, oa);
+  motion = { gx: ax / 9.8, gy: ay / 9.8, t: performance.now() };
+  const el = $('sensor'); if (el.dataset.on !== '1') { el.dataset.on = '1'; el.textContent = '傾きセンサー: ON'; $('hint').textContent = 'スマホを逆さにして振る'; }
+});
+async function askMotion() {
+  try { if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) await DeviceMotionEvent.requestPermission(); } catch (_) {}
+}
+
+function start() {
+  sim = makeSim(); theta = target = 0; drops.length = 0; elapsed = 0; t0 = performance.now(); playing = true;
+  $('start').hidden = true; $('done').hidden = true;
+}
+$('go').addEventListener('click', async () => { await askMotion(); start(); });
+$('again').addEventListener('click', start);
+
+function finish() {
+  playing = false;
+  const sec = elapsed.toFixed(1);
+  $('res').textContent = sec + '秒';
+  const floating = sim.icons.filter(b => b.y < H * 0.5).length;
+  const r = elapsed < 15 ? '修理屋さんもびっくりの手際です。' : elapsed < 30 ? 'なんとか生き延びました。' : elapsed < 60 ? '電源が入るかは、祈りましょう。' : 'もう新しいスマホを買いましょう。';
+  $('rank').textContent = r;
+  const text = `水没したスマホの水を${sec}秒で抜きました。${r}`;
+  $('share').href = 'https://x.com/intent/post?text=' + encodeURIComponent(text);
+  $('done').hidden = false;
+}
+
+// ===== drawing =====
+function rr(c, x, y, w, h, r) { c.beginPath(); c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h); }
+function glyph(c, g) {
+  c.fillStyle = '#fff'; c.strokeStyle = '#fff'; c.lineWidth = 3; c.lineCap = 'round';
+  switch (g) {
+    case 0: c.beginPath(); c.arc(0, 0, 9, 0, 7); c.stroke(); c.beginPath(); c.moveTo(0, -5); c.lineTo(0, 0); c.lineTo(4, 3); c.stroke(); break; // clock
+    case 1: rr(c, -10, -8, 20, 14, 6); c.fill(); c.beginPath(); c.moveTo(-4, 5); c.lineTo(-8, 11); c.lineTo(2, 5); c.fill(); break; // chat
+    case 2: c.beginPath(); c.arc(0, 1, 8, 0, 7); c.stroke(); rr(c, -11, -9, 22, 18, 5); c.stroke(); break; // camera
+    case 3: c.beginPath(); c.arc(-4, 6, 4, 0, 7); c.fill(); c.fillRect(-1, -10, 3, 16); c.fillRect(-1, -10, 9, 3); break; // music
+    case 4: for (let i = 0; i < 4; i++) { c.fillRect(-9 + (i % 2) * 11, -9 + (i >> 1) * 11, 7, 7); } break; // grid
+    default: c.beginPath(); c.moveTo(-9, 4); c.lineTo(-2, -5); c.lineTo(3, 2); c.lineTo(9, -6); c.stroke(); // chart
+  }
+}
+function drawPhone(c) {
+  // body
+  c.fillStyle = '#16181c'; rr(c, -W / 2 - 14, -H / 2 - 14, W + 28, H + 28, 52); c.fill();
+  c.strokeStyle = '#3a3f47'; c.lineWidth = 3; c.stroke();
+  // side buttons
+  c.fillStyle = '#2a2e35'; c.fillRect(W / 2 + 13, -H / 2 + 150, 4, 70); c.fillRect(-W / 2 - 17, -H / 2 + 120, 4, 40); c.fillRect(-W / 2 - 17, -H / 2 + 170, 4, 40);
+  c.save(); rr(c, -W / 2, -H / 2, W, H, 40); c.clip();
+  c.translate(-W / 2, -H / 2);
+  // wallpaper
+  const gr = c.createLinearGradient(0, 0, W, H); gr.addColorStop(0, '#ffe08a'); gr.addColorStop(0.5, '#ff9a5c'); gr.addColorStop(1, '#ff4f7b');
+  c.fillStyle = gr; c.fillRect(0, 0, W, H);
+  c.fillStyle = '#fff'; c.font = '600 15px system-ui,sans-serif'; c.textAlign = 'center'; c.fillText('9:41', 46, 27);
+  c.fillRect(W - 58, 17, 22, 11); c.fillStyle = '#fff8'; c.fillRect(W - 36, 20, 2, 5);
+  c.fillStyle = '#ffffffcc'; c.font = '700 64px system-ui,sans-serif'; c.fillText('9:41', W / 2, H - 150);
+  c.font = '500 14px system-ui,sans-serif'; c.fillText('12月21日 日曜日', W / 2, H - 120);
+  // icons
+  for (const b of sim.icons) {
+    c.save(); c.translate(b.x, b.y); c.rotate(b.a);
+    c.fillStyle = b.c; rr(c, -b.r, -b.r, b.r * 2, b.r * 2, 11); c.fill(); glyph(c, b.g); c.restore();
+  }
+  // water layer
+  const k = scale * dpr; wx.setTransform(1, 0, 0, 1, 0, 0); wx.clearRect(0, 0, wc.width, wc.height);
+  wx.setTransform(k, 0, 0, k, 0, 0); wx.fillStyle = '#1a73ff'; wx.beginPath();
+  for (let i = 0; i < sim.n; i++) if (sim.alive[i]) { wx.moveTo(sim.x[i] + R, sim.y[i]); wx.arc(sim.x[i], sim.y[i], R, 0, 6.2832); }
+  wx.fill();
+  wx.globalCompositeOperation = 'source-atop'; wx.fillStyle = '#bfe3ff'; wx.beginPath();
+  for (let i = 0; i < sim.n; i++) if (sim.alive[i] && (Math.abs(sim.vx[i]) + Math.abs(sim.vy[i])) > 5) { wx.moveTo(sim.x[i] + 3, sim.y[i]); wx.arc(sim.x[i], sim.y[i], 3, 0, 6.2832); }
+  wx.fill(); wx.globalCompositeOperation = 'source-over';
+  c.globalAlpha = 0.78; c.drawImage(wc, 0, 0, W, H); c.globalAlpha = 1;
+  // dynamic island
+  c.fillStyle = '#000'; rr(c, ISL.x0, ISL.y0, ISL.x1 - ISL.x0, ISL.y1 - ISL.y0, 12); c.fill();
+  // glass sheen
+  const sh = c.createLinearGradient(0, 0, W, H * 0.6); sh.addColorStop(0, '#ffffff22'); sh.addColorStop(0.5, '#ffffff00'); c.fillStyle = sh; c.fillRect(0, 0, W, H);
+  c.restore();
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(50, now - last); last = now;
+  // rotation input (smoothed, capped per frame so the fluid stays stable)
+  let prev = theta, gx, gy;
+  if (motion && now - motion.t < 500) { gx = motion.gx * G; gy = motion.gy * G; dTheta = 0; }
+  else {
+    const d = target - theta, mx = 0.09; theta += Math.max(-mx, Math.min(mx, d * 0.35)); dTheta = theta - prev;
+    [gx, gy] = rot(0, G, -theta);
+  }
+  if (playing || $('start').hidden === false) {
+    // 2 substeps
+    step(sim, dTheta / 2, gx, gy, jolt); step(sim, dTheta / 2, gx, gy, null); jolt = null;
+  }
+  for (const p of sim.drained.splice(0)) { const [wxp, wyp] = rot(p.x - W / 2, p.y - H / 2, theta); const [vx, vy] = rot(p.vx, p.vy, theta); drops.push({ x: wxp, y: wyp, vx, vy, t: 0 }); }
+  if (playing) {
+    elapsed = (now - t0) / 1000;
+    const rem = remaining(sim) / sim.start;
+    $('pct').textContent = Math.round(rem * 100) + '%'; $('time').textContent = elapsed.toFixed(1) + '秒';
+    if (rem <= 0.03) finish();
+  }
+  // draw
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, cw, ch);
+  let sx = 0, sy = 0; if (shakeT > 0) { shakeT--; sx = (Math.random() - 0.5) * 8; sy = (Math.random() - 0.5) * 8; }
+  ctx.save(); ctx.translate(cw / 2 + sx, ch / 2 + 20 + sy); ctx.scale(scale, scale); ctx.rotate(theta);
+  drawPhone(ctx); ctx.restore();
+  // droplets in world space
+  ctx.save(); ctx.translate(cw / 2, ch / 2 + 20); ctx.scale(scale, scale); ctx.fillStyle = '#2f8fffcc';
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i]; d.vy += 0.35; d.x += d.vx; d.y += d.vy; d.t++;
+    if (d.t > 160) { drops.splice(i, 1); continue; }
+    ctx.beginPath(); ctx.arc(d.x, d.y, 4, 0, 6.2832); ctx.fill();
+  }
+  ctx.restore();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

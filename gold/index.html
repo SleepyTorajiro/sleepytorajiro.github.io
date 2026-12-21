@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>砂金すくい</title>
+<meta name="claude:search" content="スマホをパンニング皿に見立てて、くるくる回すと軽い砂だけが縁から流れ出て、重い砂金が残る物理ゲームの試作。傾きと加速度センサーで皿の中の砂と金の粒が動く。砂金採り、パンニング、比重選別。">
+<style>
+:root{--bg:#24302a;--ink:#f4efe2;--sub:#b9c2b4;--acc:#f2b705}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hiragino Maru Gothic ProN","M PLUS Rounded 1c",system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#stage{position:fixed;inset:0;width:100%;height:100%;display:block}
+header{position:fixed;top:0;left:0;right:0;padding:12px 16px;display:flex;justify-content:space-between;gap:12px;pointer-events:none}
+h1{margin:0;font-size:20px;line-height:1.2}
+#hud{text-align:right;font-variant-numeric:tabular-nums;color:var(--sub);font-size:14px}
+#hud b{display:block;font-size:26px;color:var(--ink);line-height:1.1}
+#hint{position:fixed;left:0;right:0;bottom:14px;text-align:center;color:var(--sub);font-size:14px;pointer-events:none;padding:0 16px}
+.card{position:fixed;inset:0;display:grid;place-items:center;background:#24302ab8;padding:16px}
+.card[hidden]{display:none}
+.card div{background:#31403a;border-radius:20px;padding:24px;max-width:340px;text-align:center;box-shadow:0 10px 40px #0008}
+.card h2{margin:0 0 8px;font-size:26px;line-height:1.2}
+.card p{margin:0 0 16px;color:var(--sub)}
+.big{font-size:40px;font-weight:700;color:var(--acc);margin:4px 0;font-variant-numeric:tabular-nums;line-height:1.2}
+button,.btn{font:inherit;font-weight:700;border:0;border-radius:999px;padding:12px 22px;min-height:44px;background:var(--acc);color:#2a2000;cursor:pointer;text-decoration:none;display:inline-block;margin:4px}
+button.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px currentColor}
+button:focus-visible,.btn:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<header><h1>砂金すくい</h1><div id="hud"><b id="time">0.0秒</b><span id="sand">砂 100%</span><br><span id="gold">金 24粒</span><br><span id="sensor">傾きセンサー: なし</span></div></header>
+<p id="hint">指で皿をつかんで、くるくる回す</p>
+<section class="card" id="start"><div>
+<h2>川で砂金をすくった</h2>
+<p>スマホを平らに持って、皿を回すようにくるくる揺らしてください。軽い砂だけが縁から流れ出ます。金まで流さないように。</p>
+<button id="go">揺らす</button>
+</div></section>
+<section class="card" id="done" hidden><div>
+<h2 id="title">砂金王</h2>
+<div class="big" id="res">24粒</div>
+<p id="detail"></p>
+<a class="btn" id="share" href="#" target="_blank" rel="noopener">Xでシェア</a>
+<button class="ghost" id="again">もう一度</button>
+</div></section>
+<script>
+{
+const W = 360, H = 640;
+const PAN = { cx: W / 2, cy: H / 2 + 10, R: 160 };
+const NS = 1300, NG = 24, N = NS + NG;
+const rS = 2.6, rG = 3.4;
+const G = 1.0;                         // 1g in px/frame^2 for in-plane forces (about real scale)
+const MU_S = 0.06, MU_G = 0.45;         // bottom friction in g: sand slides easily, gold stays put
+const AMP = 2.0;
+const ESC_S = 2.0, ESC_G = 8.0;        // speed at the rim above which grains start washing over
+const CELL = 7, GX = Math.ceil(W / CELL) + 1, GY = Math.ceil(H / CELL) + 1;
+const $ = id => document.getElementById(id);
+function rot(x, y, a) { const c = Math.cos(a), s = Math.sin(a); return [x * c - y * s, x * s + y * c]; }
+
+const x = new Float32Array(N), y = new Float32Array(N), vx = new Float32Array(N), vy = new Float32Array(N);
+const gone = new Uint8Array(N), tone = new Uint8Array(N);
+const head = new Int32Array(GX * GY), nxt = new Int32Array(N);
+const spray = [];
+let wvx = 0, wvy = 0;                  // bulk water velocity
+function reset() {
+  for (let i = 0; i < N; i++) {
+    const a = Math.random() * 6.2832, d = Math.sqrt(Math.random()) * (i < NS ? 120 : 70);
+    x[i] = PAN.cx + Math.cos(a) * d; y[i] = PAN.cy + Math.sin(a) * d; vx[i] = vy[i] = 0; gone[i] = 0; tone[i] = (Math.random() * 4) | 0;
+  }
+  wvx = wvy = 0; spray.length = 0;
+}
+reset();
+
+function step(fx, fy) {
+  const turb = Math.hypot(fx, fy) * 0.8; // sloshing water is turbulent
+  wvx = (wvx + fx + (Math.random() - 0.5) * turb) * 0.9; wvy = (wvy + fy + (Math.random() - 0.5) * turb) * 0.9;
+  for (let i = 0; i < N; i++) if (!gone[i]) {
+    // in the pan's frame every grain feels the pan's acceleration; bottom friction holds the heavy gold
+    vx[i] += fx; vy[i] += fy;
+    const mu = (i < NS ? MU_S : MU_G) * G, sp = Math.hypot(vx[i], vy[i]);
+    if (sp <= mu) { vx[i] = vy[i] = 0; } else { const k = (sp - mu) / sp; vx[i] *= k; vy[i] *= k; }
+    if (i < NS) { vx[i] += (wvx - vx[i]) * 0.04; vy[i] += (wvy - vy[i]) * 0.04; }
+    vx[i] *= 0.985; vy[i] *= 0.985;
+    x[i] += vx[i]; y[i] += vy[i];
+  }
+  // light collisions so the sand spreads into a layer; gold is 8x heavier
+  head.fill(-1);
+  for (let i = 0; i < N; i++) if (!gone[i]) {
+    const cx = Math.min(GX - 1, Math.max(0, (x[i] / CELL) | 0)), cy = Math.min(GY - 1, Math.max(0, (y[i] / CELL) | 0));
+    const c = cx + cy * GX; nxt[i] = head[c]; head[c] = i;
+  }
+  for (let i = 0; i < N; i++) if (!gone[i]) {
+    const cx = (x[i] / CELL) | 0, cy = (y[i] / CELL) | 0, ri = i < NS ? rS : rG, mi = i < NS ? 1 : 8;
+    for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+      const X = cx + ox, Y = cy + oy; if (X < 0 || Y < 0 || X >= GX || Y >= GY) continue;
+      for (let j = head[X + Y * GX]; j >= 0; j = nxt[j]) if (j > i) {
+        const rj = j < NS ? rS : rG, mj = j < NS ? 1 : 8, md = (ri + rj) * 0.75;
+        const dx = x[j] - x[i], dy = y[j] - y[i], d2 = dx * dx + dy * dy;
+        if (d2 < md * md && d2 > 1e-6) {
+          const d = Math.sqrt(d2), p = (md - d) * 0.5, nx = dx / d, ny = dy / d, wi = mj / (mi + mj), wj = mi / (mi + mj);
+          x[i] -= nx * p * wi * 2; y[i] -= ny * p * wi * 2; x[j] += nx * p * wj * 2; y[j] += ny * p * wj * 2;
+        }
+      }
+    }
+  }
+  // rim: fast grains wash over, slow ones bounce back
+  for (let i = 0; i < N; i++) if (!gone[i]) {
+    const ri = i < NS ? rS : rG, dx = x[i] - PAN.cx, dy = y[i] - PAN.cy, d = Math.hypot(dx, dy);
+    if (d > PAN.R - ri) {
+      const nx = dx / d, ny = dy / d, vn = vx[i] * nx + vy[i] * ny;
+      const sp = Math.hypot(vx[i], vy[i]), p = i < NS ? (sp - ESC_S) * 0.08 : (sp - ESC_G) * 0.05;
+      if (vn > 0 && Math.random() < p) {
+        gone[i] = 1; if (spray.length < 400) spray.push({ x: x[i], y: y[i], vx: vx[i] * 1.4, vy: vy[i] * 1.4, t: 0, g: i >= NS });
+        continue;
+      }
+      x[i] = PAN.cx + nx * (PAN.R - ri); y[i] = PAN.cy + ny * (PAN.R - ri);
+      if (vn > 0) { vx[i] -= 1.3 * vn * nx; vy[i] -= 1.3 * vn * ny; }
+    }
+  }
+}
+
+// ---------- input ----------
+let sensor = null, motionSign = null;
+addEventListener('devicemotion', e => {
+  const g = e.accelerationIncludingGravity; if (!g || g.x == null) return;
+  if (motionSign === null) motionSign = Math.abs(g.z) > 3 ? Math.sign(g.z) : (Math.abs(g.y) > 3 ? Math.sign(g.y) : 1);
+  const a = e.acceleration || {};
+  const oa = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * Math.PI / 180;
+  let ax = -(g.x + (a.x || 0) * (AMP - 1)) * motionSign, ay = (g.y + (a.y || 0) * (AMP - 1)) * motionSign;
+  [ax, ay] = rot(ax, ay, oa);
+  sensor = { fx: ax / 9.8, fy: ay / 9.8, t: performance.now() };
+  if ($('sensor').dataset.on !== '1') { $('sensor').dataset.on = '1'; $('sensor').textContent = '傾きセンサー: ON'; $('hint').textContent = 'スマホを平らに持って、くるくる揺らす'; }
+});
+// touch and mouse: drag the pan; the grains feel the pan's acceleration
+let pan = { x: 0, y: 0, vx: 0, vy: 0 }, grab = null, pAcc = [0, 0];
+addEventListener('pointerdown', e => { grab = { x: e.clientX, y: e.clientY, ox: pan.x, oy: pan.y }; });
+addEventListener('pointermove', e => { if (grab) { tx = grab.ox + (e.clientX - grab.x) / sc; ty = grab.oy + (e.clientY - grab.y) / sc; } });
+addEventListener('pointerup', () => { grab = null; tx = 0; ty = 0; });
+let tx = 0, ty = 0;
+async function askMotion() { try { if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) await DeviceMotionEvent.requestPermission(); } catch (_) {} }
+
+// ---------- game ----------
+let playing = false, t0 = 0, el = 0;
+function counts() { let s = 0, g = 0; for (let i = 0; i < NS; i++) s += gone[i] ? 0 : 1; for (let i = NS; i < N; i++) g += gone[i] ? 0 : 1; return [s, g]; }
+function start() { reset(); pan = { x: 0, y: 0, vx: 0, vy: 0 }; tx = ty = 0; playing = true; t0 = performance.now(); $('start').hidden = true; $('done').hidden = true; }
+$('go').addEventListener('click', async () => { await askMotion(); start(); });
+$('again').addEventListener('click', start);
+function finish(g) {
+  playing = false;
+  const sec = el.toFixed(1), lostG = NG - g;
+  const t = g === NG ? (el < 40 ? '砂金王' : '根気の人') : g >= NG * 0.7 ? '川にちょっと返した人' : g > 0 ? '川への寄付' : '砂を愛する人';
+  $('title').textContent = t; $('res').textContent = '金 ' + g + '粒';
+  $('detail').textContent = sec + '秒で砂を洗い流しました。' + (lostG ? '川に流した金 ' + lostG + '粒。' : '金は1粒も流していません。');
+  $('share').href = 'https://x.com/intent/post?text=' + encodeURIComponent(`砂金すくいで金を${g}/${NG}粒すくいました（${sec}秒）。称号「${t}」`);
+  $('done').hidden = false;
+}
+
+// ---------- drawing ----------
+const cv = $('stage'), ctx = cv.getContext('2d');
+let dpr = 1, cw = 0, ch = 0, sc = 1, ox = 0, oy = 0;
+function resize() {
+  dpr = Math.min(2, devicePixelRatio || 1); cw = innerWidth; ch = innerHeight; cv.width = cw * dpr; cv.height = ch * dpr;
+  sc = Math.min(cw / W, ch / H); ox = (cw - W * sc) / 2; oy = (ch - H * sc) / 2;
+}
+addEventListener('resize', resize); resize();
+const SAND = ['#c9a878', '#b89466', '#d8bf94', '#a7865c'];
+function draw(now) {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // river water background
+  ctx.fillStyle = '#24302a'; ctx.fillRect(0, 0, cw, ch);
+  ctx.setTransform(dpr * sc, 0, 0, dpr * sc, dpr * ox, dpr * oy);
+  ctx.strokeStyle = '#33463c'; ctx.lineWidth = 3;
+  for (let k = 0; k < 9; k++) { const yy = (k * 80 + now / 40) % (H + 80) - 40; ctx.beginPath(); ctx.moveTo(-40, yy); ctx.bezierCurveTo(W * 0.3, yy - 18, W * 0.6, yy + 18, W + 40, yy); ctx.stroke(); }
+  ctx.save(); ctx.translate(pan.x, pan.y);
+  // pan
+  ctx.fillStyle = '#0f1412'; ctx.beginPath(); ctx.arc(PAN.cx + 6, PAN.cy + 10, PAN.R + 22, 0, 6.2832); ctx.fill();
+  const pg = ctx.createRadialGradient(PAN.cx - 40, PAN.cy - 50, 20, PAN.cx, PAN.cy, PAN.R + 22);
+  pg.addColorStop(0, '#5d6b63'); pg.addColorStop(0.75, '#36413b'); pg.addColorStop(1, '#222a26');
+  ctx.fillStyle = pg; ctx.beginPath(); ctx.arc(PAN.cx, PAN.cy, PAN.R + 20, 0, 6.2832); ctx.fill();
+  ctx.strokeStyle = '#ffffff18'; ctx.lineWidth = 2;
+  for (let k = 1; k <= 3; k++) { ctx.beginPath(); ctx.arc(PAN.cx, PAN.cy, PAN.R * (0.3 + k * 0.2), 0, 6.2832); ctx.stroke(); }
+  // gold first (sand covers it)
+  ctx.fillStyle = '#ffd23a'; ctx.beginPath();
+  for (let i = NS; i < N; i++) if (!gone[i]) { ctx.moveTo(x[i] + rG, y[i]); ctx.arc(x[i], y[i], rG, 0, 6.2832); }
+  ctx.fill();
+  for (let c = 0; c < 4; c++) {
+    ctx.fillStyle = SAND[c]; ctx.beginPath();
+    for (let i = 0; i < NS; i++) if (!gone[i] && tone[i] === c) { ctx.moveTo(x[i] + rS * 1.25, y[i]); ctx.arc(x[i], y[i], rS * 1.25, 0, 6.2832); }
+    ctx.fill();
+  }
+  // gold glints that peek through
+  ctx.fillStyle = '#fff6c4';
+  for (let i = NS; i < N; i++) if (!gone[i] && Math.sin(now / 180 + i * 2.3) > 0.85) { ctx.beginPath(); ctx.arc(x[i] - 1, y[i] - 1, 1.6, 0, 6.2832); ctx.fill(); }
+  // water film
+  ctx.fillStyle = '#7fb8c41f'; ctx.beginPath(); ctx.arc(PAN.cx + wvx * 6, PAN.cy + wvy * 6, PAN.R, 0, 6.2832); ctx.fill();
+  ctx.strokeStyle = '#c9e7ee55'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(PAN.cx + wvx * 6, PAN.cy + wvy * 6, PAN.R - 4, 0, 6.2832); ctx.stroke();
+  // rim
+  ctx.strokeStyle = '#7d8a83'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(PAN.cx, PAN.cy, PAN.R + 18, 0, 6.2832); ctx.stroke();
+  ctx.restore();
+  // grains washing away
+  for (let i = spray.length - 1; i >= 0; i--) {
+    const s = spray[i]; s.x += s.vx; s.y += s.vy; s.vx *= 0.97; s.vy = s.vy * 0.97 + 0.15; s.t++;
+    if (s.t > 70) { spray.splice(i, 1); continue; }
+    ctx.globalAlpha = 1 - s.t / 70; ctx.fillStyle = s.g ? '#ffd23a' : '#c9a878';
+    ctx.beginPath(); ctx.arc(s.x + pan.x, s.y + pan.y, s.g ? 3.4 : 2.6, 0, 6.2832); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function frame(now) {
+  let fx = 0, fy = 0;
+  if (sensor && now - sensor.t < 500) { fx = sensor.fx * G; fy = sensor.fy * G; pan.x *= 0.8; pan.y *= 0.8; }
+  else {
+    // the pan follows the finger; grains feel the opposite of its acceleration
+    const ax = (tx - pan.x) * 0.25 - pan.vx * 0.35, ay = (ty - pan.y) * 0.25 - pan.vy * 0.35;
+    pan.vx += ax; pan.vy += ay; pan.x += pan.vx; pan.y += pan.vy;
+    const lim = 70, d = Math.hypot(pan.x, pan.y); if (d > lim) { pan.x *= lim / d; pan.y *= lim / d; }
+    fx = -ax * 0.9; fy = -ay * 0.9;
+  }
+  step(fx / 2, fy / 2); step(fx / 2, fy / 2);
+  if (playing) {
+    el = Math.max(0, (now - t0) / 1000);
+    const [s, g] = counts();
+    $('time').textContent = el.toFixed(1) + '秒'; $('sand').textContent = '砂 ' + Math.round(s / NS * 100) + '%'; $('gold').textContent = '金 ' + g + '粒';
+    if (s <= NS * 0.05 || g === 0) finish(g);
+  }
+  draw(now);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+window.__gold = { start, counts, dbg: () => { let a = 0, n = 0, ra = 0, rn = 0; for (let i = 0; i < NS; i++) if (!gone[i]) { const sp = Math.hypot(vx[i], vy[i]); a += sp; n++; if (Math.hypot(x[i] - PAN.cx, y[i] - PAN.cy) > PAN.R - 2 * rS) { ra += sp; rn++; } } return { mean: a / n, rim: ra / Math.max(1, rn), rimN: rn, water: Math.hypot(wvx, wvy) }; } };
+}
+</script>
+</body>
+</html>

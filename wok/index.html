@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>中華鍋あおり</title>
+<meta name="claude:search" content="スマホを中華鍋に見立てて、手首で振り上げるとチャーハンの米粒が宙を舞う物理ゲームの試作。加速度センサーの値をそのまま重力として使い、鍋に戻った米の割合とあおった回数を競う。料理、チャーハン、鍋振り。">
+<style>
+:root{--bg:#17100c;--ink:#fff3e6;--sub:#c9b39c;--acc:#ff7a1a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hiragino Maru Gothic ProN","M PLUS Rounded 1c",system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#stage{position:fixed;inset:0;width:100%;height:100%;display:block}
+header{position:fixed;top:0;left:0;right:0;padding:12px 16px;display:flex;justify-content:space-between;gap:12px;pointer-events:none}
+h1{margin:0;font-size:20px;line-height:1.2}
+#hud{text-align:right;font-variant-numeric:tabular-nums;color:var(--sub);font-size:14px}
+#hud b{display:block;font-size:26px;color:var(--ink);line-height:1.1}
+#hint{position:fixed;left:0;right:0;bottom:14px;text-align:center;color:var(--sub);font-size:14px;pointer-events:none;padding:0 16px}
+.card{position:fixed;inset:0;display:grid;place-items:center;background:#17100cb8;padding:16px}
+.card[hidden]{display:none}
+.card div{background:#2a1d15;border-radius:20px;padding:24px;max-width:340px;text-align:center;box-shadow:0 10px 40px #0008}
+.card h2{margin:0 0 8px;font-size:26px;line-height:1.2}
+.card p{margin:0 0 16px;color:var(--sub)}
+.big{font-size:40px;font-weight:700;color:var(--acc);margin:4px 0;font-variant-numeric:tabular-nums;line-height:1.2}
+button,.btn{font:inherit;font-weight:700;border:0;border-radius:999px;padding:12px 22px;min-height:44px;background:var(--acc);color:#fff;cursor:pointer;text-decoration:none;display:inline-block;margin:4px}
+button.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px currentColor}
+button:focus-visible,.btn:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<header><h1>中華鍋あおり</h1><div id="hud"><b id="time">30.0</b><span id="toss">あおり 0回</span><br><span id="keep">鍋の中 100%</span><br><span id="sensor">傾きセンサー: なし</span></div></header>
+<p id="hint">上にスワイプしてあおる</p>
+<section class="card" id="start"><div>
+<h2>チャーハンをあおれ</h2>
+<p>スマホを縦に持ち、手首でクイッと上に振ってください。30秒で何回あおれるか。米をこぼさずに。</p>
+<button id="go">火をつける</button>
+</div></section>
+<section class="card" id="done" hidden><div>
+<h2 id="title">パラパラ</h2>
+<div class="big" id="res">0回</div>
+<p id="detail"></p>
+<a class="btn" id="share" href="#" target="_blank" rel="noopener">Xでシェア</a>
+<button class="ghost" id="again">もう一度</button>
+</div></section>
+<script>
+{
+const W = 360, H = 640;
+const G = 0.22;                       // 1g in px/frame^2 (per substep)
+const AMP = 2.0;                      // how much hand motion is exaggerated
+const N = 520, r = 3.3, D = r * 2;
+const wok = { cx: W / 2, cy: 270, R: 190, rimY: 370 };
+const CELL = D, GX = Math.ceil(W / CELL) + 1, GY = Math.ceil(H / CELL) + 1;
+const $ = id => document.getElementById(id);
+function rot(x, y, a) { const c = Math.cos(a), s = Math.sin(a); return [x * c - y * s, x * s + y * c]; }
+
+// ---------- particles ----------
+const x = new Float32Array(N), y = new Float32Array(N), vx = new Float32Array(N), vy = new Float32Array(N);
+const lost = new Uint8Array(N), col = new Uint8Array(N), ang = new Float32Array(N);
+const head = new Int32Array(GX * GY), nxt = new Int32Array(N);
+function reset() {
+  let k = 0;
+  for (let yy = wok.cy + wok.R - r - 2; k < N; yy -= D * 0.95)
+    for (let xx = r; xx < W && k < N; xx += D * 0.95) {
+      const dx = xx - wok.cx, dy = yy - wok.cy;
+      if (Math.hypot(dx, dy) < wok.R - r - 1 && yy > wok.rimY - 60) {
+        x[k] = xx + Math.random(); y[k] = yy; vx[k] = vy[k] = 0; lost[k] = 0; ang[k] = Math.random() * 3;
+        const q = Math.random(); col[k] = q < 0.72 ? 0 : q < 0.87 ? 1 : q < 0.94 ? 2 : 3; k++;
+      }
+    }
+}
+reset();
+
+function step(gx, gy) {
+  for (let i = 0; i < N; i++) {
+    vx[i] += gx; vy[i] += gy; vx[i] *= 0.997; vy[i] *= 0.997;
+    const sp = vx[i] * vx[i] + vy[i] * vy[i]; if (sp > 196) { const f = 14 / Math.sqrt(sp); vx[i] *= f; vy[i] *= f; }
+    const py = y[i]; x[i] += vx[i]; y[i] += vy[i];
+    if (lost[i]) continue;
+    const dx = x[i] - wok.cx, dy = y[i] - wok.cy, d = Math.hypot(dx, dy);
+    if (y[i] > wok.rimY && d > wok.R - r) {
+      if (py <= wok.rimY && d > wok.R - r * 0.5) { lost[i] = 1; continue; } // came down outside the rim
+      const nx = dx / d, ny = dy / d; x[i] = wok.cx + nx * (wok.R - r); y[i] = wok.cy + ny * (wok.R - r);
+      const vn = vx[i] * nx + vy[i] * ny;
+      if (vn > 0) { vx[i] -= 1.15 * vn * nx; vy[i] -= 1.15 * vn * ny; }
+      vx[i] *= 0.96; vy[i] *= 0.96; // pan friction
+    }
+  }
+  // grain collisions
+  head.fill(-1);
+  for (let i = 0; i < N; i++) {
+    const cx = Math.min(GX - 1, Math.max(0, (x[i] / CELL) | 0)), cy = Math.min(GY - 1, Math.max(0, (y[i] / CELL) | 0));
+    const c = cx + cy * GX; nxt[i] = head[c]; head[c] = i;
+  }
+  for (let i = 0; i < N; i++) {
+    const cx = (x[i] / CELL) | 0, cy = (y[i] / CELL) | 0;
+    for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+      const X = cx + ox, Y = cy + oy; if (X < 0 || Y < 0 || X >= GX || Y >= GY) continue;
+      for (let j = head[X + Y * GX]; j >= 0; j = nxt[j]) if (j > i) {
+        const dx = x[j] - x[i], dy = y[j] - y[i], d2 = dx * dx + dy * dy;
+        if (d2 < D * D && d2 > 1e-6) {
+          const d = Math.sqrt(d2), p = (D - d) * 0.5, nx = dx / d, ny = dy / d;
+          x[i] -= nx * p; y[i] -= ny * p; x[j] += nx * p; y[j] += ny * p;
+          const rv = (vx[j] - vx[i]) * nx + (vy[j] - vy[i]) * ny;
+          if (rv < 0) { const imp = rv * 0.5; vx[i] += nx * imp; vy[i] += ny * imp; vx[j] -= nx * imp; vy[j] -= ny * imp; }
+        }
+      }
+    }
+  }
+  // floor and walls for spilled rice
+  for (let i = 0; i < N; i++) {
+    if (x[i] < r) { x[i] = r; vx[i] *= -0.3; } else if (x[i] > W - r) { x[i] = W - r; vx[i] *= -0.3; }
+    if (y[i] > H - 16) { y[i] = H - 16; vy[i] *= -0.2; vx[i] *= 0.8; }
+    if (y[i] < -300) { y[i] = -300; vy[i] = 0; }
+  }
+}
+
+// ---------- input ----------
+let sensor = null, motionSign = null, pulse = [];
+addEventListener('devicemotion', e => {
+  const g = e.accelerationIncludingGravity; if (!g || g.x == null) return;
+  if (motionSign === null) motionSign = Math.abs(g.y) > 3 ? Math.sign(g.y) : (Math.abs(g.z) > 3 ? Math.sign(g.z) : 1);
+  const a = e.acceleration || {};
+  const oa = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * Math.PI / 180;
+  let ax = -(g.x + (a.x || 0) * (AMP - 1)) * motionSign, ay = (g.y + (a.y || 0) * (AMP - 1)) * motionSign;
+  [ax, ay] = rot(ax, ay, oa);
+  sensor = { gx: ax / 9.8, gy: ay / 9.8, t: performance.now() };
+  if ($('sensor').dataset.on !== '1') { $('sensor').dataset.on = '1'; $('sensor').textContent = '傾きセンサー: ON'; $('hint').textContent = '手首でクイッと上に振る'; }
+});
+function toss() { // scripted wok toss for touch and mouse: push up and forward, then snap back
+  pulse = [];
+  for (let i = 0; i < 6; i++) pulse.push([0.3, 2.2]);
+  for (let i = 0; i < 8; i++) pulse.push([-0.3, -1.6]);
+}
+let sw = null;
+addEventListener('pointerdown', e => { sw = { y: e.clientY, t: performance.now() }; });
+addEventListener('pointermove', e => { if (sw && sw.y - e.clientY > 30 && performance.now() - sw.t < 400) { toss(); sw = null; } });
+addEventListener('pointerup', () => { sw = null; });
+addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'ArrowUp') { toss(); e.preventDefault(); } });
+async function askMotion() { try { if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) await DeviceMotionEvent.requestPermission(); } catch (_) {} }
+
+// ---------- game ----------
+let playing = false, tEnd = 0, tosses = 0, air = false, flame = 0;
+function start() { reset(); tosses = 0; air = false; playing = true; tEnd = performance.now() + 30000; $('start').hidden = true; $('done').hidden = true; }
+$('go').addEventListener('click', async () => { await askMotion(); start(); });
+$('again').addEventListener('click', start);
+function kept() { let c = 0; for (let i = 0; i < N; i++) c += lost[i] ? 0 : 1; return c / N; }
+function finish() {
+  playing = false;
+  const k = Math.round(kept() * 100);
+  const t = tosses >= 25 && k >= 90 ? '中華の鉄人' : tosses >= 15 && k >= 80 ? 'パラパラ' : tosses >= 15 ? '床がチャーハン' : tosses >= 6 ? 'しっとり' : 'ただの焼き飯';
+  $('title').textContent = t; $('res').textContent = tosses + '回あおった';
+  $('detail').textContent = '鍋に残ったご飯 ' + k + '%';
+  $('share').href = 'https://x.com/intent/post?text=' + encodeURIComponent(`中華鍋を${tosses}回あおって、ご飯が${k}%鍋に残りました。称号「${t}」`);
+  $('done').hidden = false;
+}
+
+// ---------- drawing ----------
+const cv = $('stage'), ctx = cv.getContext('2d');
+let dpr = 1, cw = 0, ch = 0, sc = 1, ox = 0, oy = 0;
+function resize() {
+  dpr = Math.min(2, devicePixelRatio || 1); cw = innerWidth; ch = innerHeight; cv.width = cw * dpr; cv.height = ch * dpr;
+  sc = Math.min(cw / W, ch / H); ox = (cw - W * sc) / 2; oy = (ch - H * sc) / 2;
+}
+addEventListener('resize', resize); resize();
+const COLS = ['#fff3d6', '#ffcf3a', '#4cbb4f', '#d9472b'];
+function draw(shake) {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#17100c'; ctx.fillRect(0, 0, cw, ch);
+  ctx.setTransform(dpr * sc, 0, 0, dpr * sc, dpr * ox, dpr * oy);
+  // stove
+  ctx.fillStyle = '#2b2b2e'; ctx.fillRect(-40, H - 60, W + 80, 120);
+  ctx.fillStyle = '#3c3c40'; ctx.fillRect(-40, H - 60, W + 80, 8);
+  // flames
+  for (let i = 0; i < 9; i++) {
+    const fx = wok.cx - 90 + i * 22, hgt = 50 + flame * 70 + Math.sin(performance.now() / 70 + i * 1.7) * 14;
+    const g = ctx.createLinearGradient(0, H - 60, 0, H - 60 - hgt); g.addColorStop(0, '#3d7bff'); g.addColorStop(0.25, '#ff9d1a'); g.addColorStop(1, '#ff4d0000');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(fx - 11, H - 60); ctx.quadraticCurveTo(fx, H - 60 - hgt * 1.3, fx + 11, H - 60); ctx.fill();
+  }
+  ctx.save(); ctx.translate(0, shake);
+  // handle
+  ctx.strokeStyle = '#5a3b22'; ctx.lineWidth = 16; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(wok.cx + 175, wok.rimY - 8); ctx.lineTo(W + 40, wok.rimY - 70); ctx.stroke();
+  // wok body
+  const a0 = Math.asin((wok.rimY - wok.cy) / wok.R), a1 = Math.PI - a0;
+  ctx.lineWidth = 9; ctx.strokeStyle = '#4a4f57';
+  ctx.beginPath(); ctx.arc(wok.cx, wok.cy, wok.R + 4, a0, a1); ctx.stroke();
+  const gw = ctx.createRadialGradient(wok.cx - 60, wok.cy + 120, 10, wok.cx, wok.cy + 100, 200); gw.addColorStop(0, '#30343a'); gw.addColorStop(1, '#14161a');
+  ctx.fillStyle = gw; ctx.beginPath(); ctx.arc(wok.cx, wok.cy, wok.R, a0, a1); ctx.closePath(); ctx.fill();
+  // rice
+  for (let c = 0; c < 4; c++) {
+    ctx.fillStyle = COLS[c]; ctx.beginPath();
+    for (let i = 0; i < N; i++) if (col[i] === c) {
+      const yy = lost[i] ? y[i] - shake : y[i];
+      if (c === 0) { ctx.moveTo(x[i] + r * 1.3, yy); ctx.ellipse(x[i], yy, r * 1.3, r * 0.85, ang[i], 0, 6.2832); }
+      else { ctx.rect(x[i] - r, yy - r, r * 2, r * 2); }
+    }
+    ctx.fill();
+  }
+  // rim highlight
+  ctx.strokeStyle = '#8a929c'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(wok.cx, wok.cy, wok.R + 6, a0 - 0.02, a0 + 0.05); ctx.stroke();
+  ctx.beginPath(); ctx.arc(wok.cx, wok.cy, wok.R + 6, a1 - 0.05, a1 + 0.02); ctx.stroke();
+  ctx.restore();
+}
+
+let last = performance.now();
+function frame(now) {
+  let gx, gy;
+  if (sensor && now - sensor.t < 500) { gx = sensor.gx; gy = sensor.gy; }
+  else if (pulse.length) { [gx, gy] = pulse.shift(); }
+  else { gx = 0; gy = 1; }
+  const dyn = Math.hypot(gx, gy - 1);
+  flame += (Math.min(1, dyn) - flame) * 0.1;
+  step(gx * G, gy * G); step(gx * G, gy * G);
+  let up = 0, inside = 0; for (let i = 0; i < N; i++) if (!lost[i]) { inside++; if (y[i] < wok.rimY - 25) up++; }
+  if (!air && up > inside * 0.25) { air = true; if (playing) tosses++; }
+  if (air && up < inside * 0.05) air = false;
+  if (playing) {
+    const left = Math.max(0, (tEnd - now) / 1000);
+    $('time').textContent = left.toFixed(1); $('toss').textContent = 'あおり ' + tosses + '回'; $('keep').textContent = '鍋の中 ' + Math.round(kept() * 100) + '%';
+    if (left <= 0) finish();
+  }
+  draw(Math.max(-14, Math.min(14, (gy - 1) * 6)));
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+window.__wok = { toss, start, stats: () => ({ tosses, kept: kept() }) };
+}
+</script>
+</body>
+</html>

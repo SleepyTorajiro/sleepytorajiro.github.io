@@ -34,7 +34,7 @@ button:focus-visible,.btn:focus-visible{outline:3px solid var(--ink);outline-off
 <section class="card" id="turn" hidden><div><h2>横向きにしてください</h2><p>中華鍋は横持ちで遊びます。画面の自動回転がオフなら、オンにしてください。</p></div></section>
 <section class="card" id="start"><div>
 <h2>チャーハンをあおれ</h2>
-<p>スマホを横に持ち、両手で鍋の柄を握るつもりで、手首でクイッと上に振ってください。30秒で何回あおれるか。米をこぼさずに。</p>
+<p>スマホを横に持ち、右端を鍋の柄だと思って握ってください。右端を軸に、左側をクイッと振り上げてあおります。30秒で何回あおれるか。米をこぼさずに。</p>
 <button id="go">火をつける</button>
 </div></section>
 <section class="card" id="done" hidden><div>
@@ -48,7 +48,7 @@ button:focus-visible,.btn:focus-visible{outline:3px solid var(--ink);outline-off
 {
 const W = 640, H = 360;
 const G = 0.22;                       // 1g in px/frame^2 (per substep)
-const AMP = 2.0;                      // how much hand motion is exaggerated
+const SWING = 2.2;                    // rad/s of upward swing that counts as a toss
 const N = 470, r = 3.3, D = r * 2;
 const wok = { cx: W / 2, cy: 30, R: 250, rimY: 180 };
 const CELL = D, GX = Math.ceil(W / CELL) + 1, GY = Math.ceil(H / CELL) + 1;
@@ -72,9 +72,11 @@ function reset() {
 }
 reset();
 
-function step(gx, gy) {
+// gx, gy: effective gravity; lift: extra vertical push that grows with distance from the handle (right edge),
+// because the hand swings the pan around the wrist
+function step(gx, gy, lift = 0) {
   for (let i = 0; i < N; i++) {
-    vx[i] += gx; vy[i] += gy; vx[i] *= 0.997; vy[i] *= 0.997;
+    vx[i] += gx; vy[i] += gy + lift * (0.6 + 0.8 * (W - x[i]) / W); vx[i] *= 0.997; vy[i] *= 0.997;
     const sp = vx[i] * vx[i] + vy[i] * vy[i]; if (sp > 196) { const f = 14 / Math.sqrt(sp); vx[i] *= f; vy[i] *= f; }
     const py = y[i]; x[i] += vx[i]; y[i] += vy[i];
     if (lost[i]) continue;
@@ -118,20 +120,32 @@ function step(gx, gy) {
 
 // ---------- input ----------
 let sensor = null, motionSign = null, pulse = [];
+const gyro = { w: 0, peak: 0, armed: true, last: 0 }, glp = { x: 0, y: 9.8, ok: false };
 addEventListener('devicemotion', e => {
   const g = e.accelerationIncludingGravity; if (!g || g.x == null) return;
   const a = e.acceleration || {};
   const oa = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * Math.PI / 180;
   if (motionSign === null) { const [, sy] = rot(-g.x, g.y, -oa); motionSign = Math.abs(sy) > 3 ? Math.sign(sy) : 1; }
-  let ax = -(g.x + (a.x || 0) * (AMP - 1)) * motionSign, ay = (g.y + (a.y || 0) * (AMP - 1)) * motionSign;
-  [ax, ay] = rot(ax, ay, -oa);   // device axes to screen axes
-  sensor = { gx: ax / 9.8, gy: ay / 9.8, t: performance.now() };
-  if ($('sensor').dataset.on !== '1') { $('sensor').dataset.on = '1'; $('sensor').textContent = '傾きセンサー: ON'; $('hint').textContent = '手首でクイッと上に振る'; }
+  let [ax, ay] = rot(-g.x * motionSign, g.y * motionSign, -oa);   // device axes to screen axes
+  let [lx, ly] = rot(-(a.x || 0) * motionSign, (a.y || 0) * motionSign, -oa);
+  // slow part = which way is down (tilting the pan); fast part is read as a gesture below
+  if (!glp.ok) { glp.x = ax; glp.y = ay; glp.ok = true; } else { glp.x += (ax - glp.x) * 0.15; glp.y += (ay - glp.y) * 0.15; }
+  // gyro: rotationRate.alpha is deg/s counterclockwise as you look at the screen.
+  // Holding the right end and flicking the left end up turns the phone clockwise (negative).
+  const now = performance.now(), rr = e.rotationRate || {}, w = (rr.alpha || 0) * Math.PI / 180;
+  const up = Math.max(-w, -ly / 4);            // swing speed, or a straight upward jerk of the whole phone
+  if (gyro.armed && up > SWING && now - gyro.last > 300) { gyro.armed = false; gyro.peak = up; }
+  if (!gyro.armed) {
+    gyro.peak = Math.max(gyro.peak, up);
+    if (up < SWING * 0.5) { toss(1 + 0.25 * Math.min(1, (gyro.peak - SWING) / (3 * SWING))); gyro.armed = true; gyro.last = now; }
+  }
+  sensor = { gx: glp.x / 9.8, gy: glp.y / 9.8, t: now };
+  if ($('sensor').dataset.on !== '1') { $('sensor').dataset.on = '1'; $('sensor').textContent = '傾きセンサー: ON'; $('hint').textContent = '右端を持って、左側をクイッと振り上げる'; }
 });
-function toss() { // scripted wok toss for touch and mouse: push up and forward, then snap back
+function toss(s = 1) { // a wok toss: press the rice into the pan, then snap so it flies; s = how hard
   pulse = [];
-  for (let i = 0; i < 6; i++) pulse.push([0.3, 2.2]);
-  for (let i = 0; i < 8; i++) pulse.push([-0.3, -1.6]);
+  for (let i = 0; i < 5; i++) pulse.push([0.3 * s, 0, 1.2 * s]);
+  for (let i = 0; i < 8; i++) pulse.push([-0.3 * s, 0, -2.6 * s]);
 }
 let sw = null;
 addEventListener('pointerdown', e => { sw = { y: e.clientY, t: performance.now() }; });
@@ -211,13 +225,12 @@ function draw(shake) {
 
 let last = performance.now();
 function frame(now) {
-  let gx, gy;
+  let gx = 0, gy = 1, lift = 0;
   if (sensor && now - sensor.t < 500) { gx = sensor.gx; gy = sensor.gy; }
-  else if (pulse.length) { [gx, gy] = pulse.shift(); }
-  else { gx = 0; gy = 1; }
-  const dyn = Math.hypot(gx, gy - 1);
+  if (pulse.length) { const p = pulse.shift(); gx += p[0]; lift = p[2]; }
+  const dyn = Math.min(1, Math.abs(lift) / 2 + Math.hypot(gx, gy - 1));
   flame += (Math.min(1, dyn) - flame) * 0.1;
-  step(gx * G, gy * G); step(gx * G, gy * G);
+  step(gx * G, gy * G, lift * G); step(gx * G, gy * G, lift * G);
   let up = 0, inside = 0; for (let i = 0; i < N; i++) if (!lost[i]) { inside++; if (y[i] < wok.rimY - 25) up++; }
   if (!air && up > inside * 0.25) { air = true; if (playing) tosses++; }
   if (air && up < inside * 0.05) air = false;
@@ -226,7 +239,7 @@ function frame(now) {
     $('time').textContent = left.toFixed(1); $('toss').textContent = 'あおり ' + tosses + '回'; $('keep').textContent = '鍋の中 ' + Math.round(kept() * 100) + '%';
     if (left <= 0) finish();
   }
-  draw(Math.max(-14, Math.min(14, (gy - 1) * 6)));
+  draw(Math.max(-14, Math.min(14, (gy - 1 + lift) * 6)));
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

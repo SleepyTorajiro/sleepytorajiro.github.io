@@ -63,7 +63,9 @@ const PIV = { x: 330, y: 200 };       // the wok tilts around its own middle; mo
 const GRIP = { x: 540, y: 176 };      // the end of the handle
 const TILT_MAX = 0.49;                // rad (28 deg): the farthest the wok turns left side up, so it stays on screen
 const TILT_MIN = -0.4;                // rad (23 deg): the farthest it turns left side down
-const SHIFT_MAX = 60;                 // px: the farthest the wok slides back and forth
+const SHIFT_MAX = 60;                 // px: the farthest the wok moves up and down
+const SLIDE_MAX = 140, SLIDE_GAIN = 2000; // forward/back (along the screen): reaches farther and responds 2x more strongly
+const SLIDE_W = 2 * Math.PI * 0.5;    // and drifts back to the middle more slowly
 const SHIFT_GAIN = 1000;              // px of slide per meter the hand moves (the wok is about 35 cm across)
 const SPRING_W = 2 * Math.PI * 0.8, SPRING_Z = 1; // the slide drifts back to the middle only slowly (accelerometers can't hold a position)
 const STOVE_Y = H - 60;
@@ -90,7 +92,7 @@ const OUTLINE = [];
 function room(a) { // how far the wok can slide at this angle and still be fully on screen
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   for (const [px, py] of OUTLINE) { const [qx, qy] = toWorld(px, py, a, 0, 0); x0 = Math.min(x0, qx); x1 = Math.max(x1, qx); y0 = Math.min(y0, qy); y1 = Math.max(y1, qy); }
-  return { sl: Math.max(-SHIFT_MAX, 4 - x0), sr: Math.min(SHIFT_MAX, W - 4 - x1), tu: Math.max(-SHIFT_MAX, 4 - y0), td: Math.min(SHIFT_MAX, H - 4 - y1) };
+  return { sl: Math.max(-SLIDE_MAX, 4 - x0), sr: Math.min(SLIDE_MAX, W - 4 - x1), tu: Math.max(-SHIFT_MAX, 4 - y0), td: Math.min(SHIFT_MAX, H - 4 - y1) };
 }
 
 // ---------- particles ----------
@@ -205,8 +207,6 @@ function step(a0, s0, t0, a1, s1, t1) {
 
 // ---------- input ----------
 let sensor = null, motionSign = null, psi0 = null, lastT = 0;
-let zlp = null;
-const Z_DIR = 1;                      // pulling the phone toward you moves the wok toward the handle (right); pushing it away moves it left
 const sens = { n: 0, t: 0, gyro: -1e9 }, LOOKAHEAD = 0.02; // s: how far ahead to draw the wok
 const grav = { x: 0, y: 1, ok: false };
 addEventListener('devicemotion', e => {
@@ -228,7 +228,8 @@ addEventListener('devicemotion', e => {
     // trust the accelerometer only while the phone is calm; mid-swing it also feels the swing itself
     // without a gyro the accelerometer is all there is, so follow it closely
     const l = Math.hypot(ax, ay) || 1, calm = Math.max(0, 1 - Math.abs(l / 9.8 - 1) * 15) * Math.max(0, 1 - Math.abs(w) / 0.3);
-    const k = hasGyro ? 0.015 + 0.1 * calm : 0.45;
+    // only a slow pull (a few seconds): a quick sideways push must stay a push, not be mistaken for a tilt
+    const k = hasGyro ? 0.004 * (0.3 + 0.7 * calm) : 0.45;
     grav.x += (ax / l - grav.x) * k; grav.y += (ay / l - grav.y) * k;
     const m = Math.hypot(grav.x, grav.y) || 1; grav.x /= m; grav.y /= m;
   }
@@ -238,15 +239,9 @@ addEventListener('devicemotion', e => {
   const turn = -wrap(psi - psi0);
   // the hand's own acceleration (m/s^2): what the accelerometer reads minus gravity, turned from the phone's axes to the room's
   const [mx, my] = rot(9.8 * grav.x - ax, 9.8 * grav.y - ay, turn);
-  // forward and back: pushing the phone away from you or pulling it toward you (the axis through the screen).
-  // Use the gravity-free reading when the phone gives one; otherwise take out the slowly changing part (gravity).
-  const la = e.acceleration;
-  let hz;
-  if (la && la.z != null) hz = la.z * motionSign;
-  else { const gz = (g.z || 0) * motionSign; zlp = zlp === null ? gz : zlp + (gz - zlp) * Math.min(1, dt / 0.4); hz = gz - zlp; }
   // show where the phone is about to be, not where it was a moment ago: the sensor and the screen each lag a little
   const ahead = turn - Math.max(-0.05, Math.min(0.05, w * LOOKAHEAD)); // at most about 3 degrees ahead
-  sensor = { a: limit(ahead, ahead > 0 ? TILT_MAX : -TILT_MIN), hx: Z_DIR * hz, hy: my, t: now }; // tilt from the gyro, movement from the accelerometer
+  sensor = { a: limit(ahead, ahead > 0 ? TILT_MAX : -TILT_MIN), hx: mx, hy: my, t: now }; // tilt from the gyro, movement from the accelerometer
   if (now - sens.t > 1000) { $('sensor').textContent = `センサー ${Math.round(sens.n * 1000 / (now - sens.t))}回/秒・ジャイロ${hasGyro ? 'あり' : 'なし'}`; sens.n = 0; sens.t = now; }
   if ($('sensor').dataset.on !== '1') { $('sensor').dataset.on = '1'; sens.t = now; sens.n = 0; $('sensor').textContent = '傾きセンサー: ON'; $('hint').textContent = '右端を持って、左側をクイッと振り上げてピタッと止める。前後に押し引きもできる'; }
 });
@@ -398,7 +393,7 @@ function tick(now) {
   else {
     // the hand's movement: its acceleration, integrated, with a slow pull back to the middle
     const ww = SPRING_W * SPRING_W, dmp = 2 * SPRING_Z * SPRING_W;
-    shiftV += (SHIFT_GAIN * hx + ww * (dragShift - shift) - dmp * shiftV) * dtf; shift += shiftV * dtf;
+    shiftV += (SLIDE_GAIN * hx + SLIDE_W * SLIDE_W * (dragShift - shift) - 2 * SLIDE_W * shiftV) * dtf; shift += shiftV * dtf;
     liftV += (SHIFT_GAIN * hy - ww * lift - dmp * liftV) * dtf; lift += liftV * dtf;
     // the wok stops at the edge of the screen (a hard stop, like hitting the end of your reach)
     const rm = room(ta);

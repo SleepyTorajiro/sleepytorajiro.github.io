@@ -1,10 +1,8 @@
-import RAPIER from './vendor/rapier3d.min.js';
 import * as T from './vendor/three.min.js';
-import { createSim, ridgeMesh, R, HOLE, STARTS } from './sim.js';
+import { ridgeMesh, R, HOLE, STARTS, CUP_R, CUP_D } from './sim.js';
 
 const $ = id => document.getElementById(id);
-const LIMIT = 90, AUTO_RPM = 14, POUR_RATE = 45, ON_WHEEL_MAX = 320, CUP_MAX = 260, MAX = 720;
-const START_LOAD = 110;                            // grains poured in at the start of a run
+const LIMIT = 90, MAX = 2100, STRIDE = 10;
 
 // ---------- scene ----------
 const renderer = new T.WebGLRenderer({ canvas: $('stage'), antialias: true });
@@ -23,10 +21,10 @@ const wheel = new T.Group(); scene.add(wheel);
 const green = new T.MeshStandardMaterial({ color: '#0f4a29', roughness: 0.8, side: T.DoubleSide });
 const face = new T.Mesh(new T.RingGeometry(HOLE, R, 96, 1), green); face.receiveShadow = true; wheel.add(face);
 const tube = (r0, r1, h, z, mat) => { const m = new T.Mesh(new T.CylinderGeometry(r0, r1, h, 72, 1, true), mat); m.rotation.x = Math.PI / 2; m.position.z = z; return m; };
-wheel.add(tube(R, R, 1.2, -0.6, green), tube(HOLE, HOLE, 1.2, -0.6, green));
+wheel.add(tube(R, R, 1.2, -0.6, green), tube(HOLE, HOLE, 0.1, -0.05, green));
 const ridgeMat = new T.MeshStandardMaterial({ color: '#2f8550', roughness: 0.6, flatShading: true });
 for (let k = 0; k < STARTS; k++) {
-  const m = ridgeMesh(k), g = new T.BufferGeometry();
+  const m = ridgeMesh(k, 260), g = new T.BufferGeometry();
   g.setAttribute('position', new T.BufferAttribute(m.v, 3)); g.setIndex(new T.BufferAttribute(m.idx, 1)); g.computeVertexNormals();
   const mesh = new T.Mesh(g, ridgeMat); mesh.castShadow = mesh.receiveShadow = true; wheel.add(mesh);
 }
@@ -38,8 +36,8 @@ for (let i = 0; i < 12; i++) {
 }
 // catch cup
 const dark = new T.MeshStandardMaterial({ color: '#59636b', roughness: 0.8, side: T.DoubleSide });
-const cupFloor = new T.Mesh(new T.RingGeometry(0, 2.1, 40), dark); cupFloor.position.z = -3.2;
-scene.add(cupFloor, tube(1.85, 1.85, 2.2, -2.2, dark));
+const cupFloor = new T.Mesh(new T.RingGeometry(0, CUP_R, 40), dark); cupFloor.position.z = -CUP_D;
+scene.add(cupFloor, tube(CUP_R, CUP_R, CUP_D, -CUP_D / 2, dark));
 // spray bar and its nozzles
 const steel = new T.MeshStandardMaterial({ color: '#aeb8bd', metalness: 0.9, roughness: 0.3 });
 const bar = new T.Mesh(new T.CylinderGeometry(0.2, 0.2, 15, 16), steel); bar.rotation.z = Math.PI / 2; bar.position.set(0, 2.2, 1.5); bar.castShadow = true; scene.add(bar);
@@ -61,8 +59,8 @@ const water = new T.Mesh(new T.PlaneGeometry(20, 12), waterMat); water.position.
 // grains
 const SAND = ['#d9bd8c', '#c49e68', '#e8d6b0', '#a98457'].map(c => new T.Color(c));
 const inst = [
-  new T.InstancedMesh(new T.DodecahedronGeometry(1.06), new T.MeshStandardMaterial({ roughness: 0.75, flatShading: true }), MAX),
-  new T.InstancedMesh(new T.DodecahedronGeometry(1.06), new T.MeshStandardMaterial({ color: '#23262b', roughness: 0.35, metalness: 0.5, flatShading: true }), MAX),
+  new T.InstancedMesh(new T.IcosahedronGeometry(1.12), new T.MeshStandardMaterial({ roughness: 0.75, flatShading: true }), MAX),
+  new T.InstancedMesh(new T.IcosahedronGeometry(1.12), new T.MeshStandardMaterial({ color: '#23262b', roughness: 0.35, metalness: 0.5, flatShading: true }), MAX),
   new T.InstancedMesh(new T.IcosahedronGeometry(1.1), new T.MeshStandardMaterial({ color: '#ffc21a', roughness: 0.22, metalness: 0.85, emissive: '#7a4a00', emissiveIntensity: 0.55, flatShading: true }), MAX),
 ];
 for (const m of inst) { m.instanceMatrix.setUsage(T.DynamicDrawUsage); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; scene.add(m); }
@@ -113,14 +111,16 @@ addEventListener('contextmenu', e => e.preventDefault());
 function setAuto(on) { auto = on; $('auto').setAttribute('aria-pressed', on); hintMode = ''; }
 $('auto').addEventListener('click', () => setAuto(!auto));
 $('zoom').addEventListener('click', () => { close = !close; $('zoom').setAttribute('aria-pressed', close); });
-$('water').addEventListener('input', () => { if (sim) sim.P.water = +$('water').value; });
 
 // ---------- game ----------
-let sim = null, playing = false, free = false, el = 0, load = 0, acc = 0, fedN = 0, countdown = 0;
+// the physics lives in worker.js; `sim` holds the last state it sent back
+const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+let sim = null, playing = false, free = false, el = 0, countdown = 0, runId = 0, busy = false;
 function begin(isFree) {
-  free = isFree; $('auto').hidden = !free; setAuto(false); if (sim) sim.world.free();
-  sim = createSim(RAPIER, MAX, { water: +$('water').value });
-  target = 0; phone0 = null; el = 0; load = START_LOAD; acc = 0; fedN = (Math.random() * 16) | 0;
+  free = isFree; $('auto').hidden = !free; setAuto(false);
+  sim = { angle: 0, grains: new Float32Array(0), stats: { fed: [0, 0, 0], cup: [0, 0, 0], lost: [0, 0, 0] } };
+  worker.postMessage({ type: 'begin', id: ++runId });
+  target = 0; phone0 = null; el = 0;
   playing = false; countdown = 3; lastGold = 0; drag = null; setPour(false);
   $('start').hidden = $('done').hidden = true; $('hud').hidden = $('panel').hidden = $('retry').hidden = false;
   hud(); resize();
@@ -129,24 +129,19 @@ $('go').addEventListener('click', async () => { audio(); await askMotion(); begi
 $('free').addEventListener('click', async () => { audio(); await askMotion(); begin(true); });
 $('again').addEventListener('click', () => begin(free));
 $('retry').addEventListener('click', () => begin(free));
-function feedOne() {                                // pay dirt: 1 gold and 2 iron-sand grains in every 16
-  const n = fedN % 16, m = n === 7 ? 2 : n === 2 || n === 12 ? 1 : 0;
-  if (sim.add(m, (Math.random() - 0.5) * 4.4, -3.6 + (Math.random() - 0.5) * 1.6, 0.8 + Math.random() * 0.8)) fedN++;
+function ask(n) {                                  // ask the worker for n steps of 1/60 s
+  if (!auto && hasPhone()) { if (phone0 === null) phone0 = phone - sim.angle; target = phone - phone0; }
+  busy = true; worker.postMessage({ type: 'step', n, auto, target, pour: pouring, water: +$('water').value });
 }
-function tick() {                                   // 1/60 s
-  if (auto) target -= AUTO_RPM * 2 * Math.PI / 3600;
-  else if (hasPhone()) { if (phone0 === null) phone0 = phone - sim.angle; target = phone - phone0; }
-  // follow the hand directly; only a violent jerk is spread over a few frames
-  const step = Math.max(-0.25, Math.min(0.25, target - sim.angle));
-  let on = 0, cup = 0; for (const g of sim.grains) g.inCup ? cup++ : on++;
-  if (load > 0 || pouring) {
-    acc += POUR_RATE / 60;
-    while (acc >= 1) { acc--; if (on < ON_WHEEL_MAX) { feedOne(); on++; if (load > 0) load--; } }
-  }
-  if (cup > CUP_MAX) { const i = sim.grains.findIndex(g => g.inCup && g.m !== 2); if (i >= 0) { sim.world.removeRigidBody(sim.grains[i].b); sim.grains.splice(i, 1); } }
-  sim.step(sim.angle + step);
-  el += 1 / 60;
-}
+worker.onmessage = ({ data: d }) => {
+  if (d.ready) { $('go').textContent = '90秒で挑戦する'; $('go').disabled = $('free').disabled = false; return; }
+  if (d.failed) return loadError();
+  busy = false; if (d.id !== runId) return;
+  Object.assign(sim, d); if (auto) target = d.angle;
+  if (playing) { el += d.n / 60; hud(); if (!free && el >= LIMIT) finish(); }
+};
+function loadError() { $('go').textContent = '読み込めませんでした。再読み込みしてください'; }
+worker.onerror = loadError;
 let lastGold = 0;
 function hud() {
   const s = sim.stats; $('gold').textContent = `金 ${s.cup[2]}粒`;
@@ -159,7 +154,7 @@ function hud() {
 function finish() {
   playing = false; setPour(false);
   const s = sim.stats, g = s.cup[2], mix = s.cup[0] + s.cup[1], pure = g + mix ? Math.round(g / (g + mix) * 100) : 0;
-  const t = g >= 110 && pure >= 70 ? '砂金王' : g >= 70 ? 'ゴールドラッシュ' : pure >= 80 && g >= 10 ? '純金の職人' : g >= 25 ? '一人前の採掘者' : g > 0 ? '見習い採掘者' : '砂を洗っただけの人';
+  const t = g >= 180 && pure >= 70 ? '砂金王' : g >= 130 ? 'ゴールドラッシュ' : pure >= 75 && g >= 40 ? '純金の職人' : g >= 50 ? '一人前の採掘者' : g > 0 ? '見習い採掘者' : '砂を洗っただけの人';
   $('title').textContent = t; $('res').textContent = `金 ${g}粒`;
   $('detail').textContent = `純度 ${pure}%、流してしまった金 ${s.lost[2]}粒`;
   $('share').href = 'https://x.com/intent/post?text=' + encodeURIComponent(`砂金の選別機で金を${g}粒集めました（純度${pure}%）。称号「${t}」\n`) + '&url=' + encodeURIComponent(location.origin + location.pathname);
@@ -190,18 +185,18 @@ function draw(now, dt) {
   const a = sim ? sim.angle : -now / 4000; wheel.rotation.z = a;
   if (sim) {
     const n = [0, 0, 0];
-    for (const g of sim.grains) {
-      const q = g.b.rotation(); Q.set(q.x, q.y, q.z, q.w); V.set(g.x, g.y, g.z); S.setScalar(g.r);
-      const i = n[g.m]++; inst[g.m].setMatrixAt(i, M.compose(V, Q, S)); if (g.m === 0) inst[0].setColorAt(i, SAND[(g.tone * 4) | 0]);
+    for (let o = 0, b = sim.grains; o < b.length; o += STRIDE) {
+      Q.set(b[o + 3], b[o + 4], b[o + 5], b[o + 6]); V.set(b[o], b[o + 1], b[o + 2]); S.setScalar(b[o + 7]);
+      const m = b[o + 8], i = n[m]++; inst[m].setMatrixAt(i, M.compose(V, Q, S)); if (m === 0) inst[0].setColorAt(i, SAND[(b[o + 9] * 4) | 0]);
     }
     for (let m = 0; m < 3; m++) { inst[m].count = n[m]; inst[m].instanceMatrix.needsUpdate = true; } inst[0].instanceColor.needsUpdate = true;
   }
-  const w = sim ? sim.P.water : 4; waterMat.uniforms.w.value = w; waterMat.uniforms.t.value += dt * w * 0.8;
+  const w = +$('water').value; waterMat.uniforms.w.value = w; waterMat.uniforms.t.value += dt * w * 0.8;
   // held phone: the wheel is fixed to the phone and the world turns, so "down" on screen is really down
   const oa = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * Math.PI / 180;
   const roll = hasPhone() ? phone - oa : 0;
   closeMix += ((close ? 1 : 0) - closeMix) * Math.min(1, dt * 6); const c = closeMix;
-  cam.position.set(0, -14.5 * c, dist * (1 - c) + dist * 0.2 * c);
+  cam.position.set(0, -14.5 * c, dist * (1 - c) + dist * 0.16 * c);
   // roll about the viewing axis
   cam.up.set(0, 1, 0); cam.lookAt(0, -5.2 * c, 0); cam.rotateZ(roll);
   renderer.render(scene, cam);
@@ -216,12 +211,10 @@ function advance(dt) {
     countdown -= dt; $('count').hidden = countdown <= 0; $('count').textContent = Math.ceil(countdown); hud();
     if (countdown <= 0) { playing = true; phone0 = null; target = 0; bank = 0; }
   } else if (playing) {
-    bank += dt; let n = 0; while (bank >= 1 / 60 && n < 3) { tick(); bank -= 1 / 60; n++; } if (n === 3) bank = 0;
-    hud(); if (!free && el >= LIMIT) finish();
+    bank = Math.min(bank + dt, 0.05);                // too slow to keep up: slow motion, never a jump
+    const n = Math.floor(bank * 60 + 0.01); if (n && !busy) { bank -= n / 60; ask(n); }
   }
 }
 resize();
-if (!new URLSearchParams(location.search).has('step')) requestAnimationFrame(frame);
-window.__gold = { get sim() { return sim; }, get roll() { return phone; }, advance, draw, begin, set pour(v) { pouring = v; } };
-RAPIER.init({}).then(() => { $('go').textContent = '90秒で挑戦する'; $('go').disabled = $('free').disabled = false; })
-  .catch(() => { $('go').textContent = '読み込めませんでした。再読み込みしてください'; });
+requestAnimationFrame(frame);
+window.__gold = { get sim() { return sim; } };

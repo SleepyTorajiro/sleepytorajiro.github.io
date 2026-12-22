@@ -204,6 +204,7 @@ function step(a0, s0, t0, a1, s1, t1) {
 
 // ---------- input ----------
 let sensor = null, motionSign = null, psi0 = null, lastT = 0;
+const sens = { n: 0, t: 0, gyro: -1e9 }, LOOKAHEAD = 0.03; // s: how far ahead to draw the wok
 const turns = [], LC = 0.09; // m: from the wrist to the middle of the phone
 const grav = { x: 0, y: 1, ok: false };
 addEventListener('devicemotion', e => {
@@ -215,12 +216,17 @@ addEventListener('devicemotion', e => {
   const now = performance.now(), rr = e.rotationRate || {};
   const dt = lastT ? Math.max(0.008, Math.min(0.05, (now - lastT) / 1000)) : 0.016; lastT = now;
   const w = gyroRate(rr, ax, ay, dt);
+  // sensor health, shown in the corner: events per second, and whether the phone has a gyro at all
+  sens.n++; if (Math.abs(rr.alpha || 0) + Math.abs(rr.beta || 0) + Math.abs(rr.gamma || 0) > 0.01) sens.gyro = now;
+  const hasGyro = now - sens.gyro < 2000;
   // which way is down: follow the gyro, and slowly correct toward the accelerometer
   if (!grav.ok) { const l = Math.hypot(ax, ay) || 1; grav.x = ax / l; grav.y = ay / l; grav.ok = true; }
   else {
     [grav.x, grav.y] = rot(grav.x, grav.y, w * dt);
     // trust the accelerometer only while the phone is calm; mid-swing it also feels the swing itself
-    const l = Math.hypot(ax, ay) || 1, calm = Math.max(0, 1 - Math.abs(l / 9.8 - 1) * 15) * Math.max(0, 1 - Math.abs(w) / 0.3), k = 0.1 * calm;
+    // without a gyro the accelerometer is all there is, so follow it closely
+    const l = Math.hypot(ax, ay) || 1, calm = Math.max(0, 1 - Math.abs(l / 9.8 - 1) * 15) * Math.max(0, 1 - Math.abs(w) / 0.3);
+    const k = hasGyro ? 0.015 + 0.1 * calm : 0.45;
     grav.x += (ax / l - grav.x) * k; grav.y += (ay / l - grav.y) * k;
     const m = Math.hypot(grav.x, grav.y) || 1; grav.x /= m; grav.y /= m;
   }
@@ -237,8 +243,11 @@ addEventListener('devicemotion', e => {
     const P = t => [-LC * Math.cos(t), -LC * Math.sin(t)], p0 = P(turns[0][0]), p1 = P(turns[1][0]), p2 = P(turns[2][0]), h = turns[2][1];
     rx = (p2[0] - 2 * p1[0] + p0[0]) / (h * h); ry = (p2[1] - 2 * p1[1] + p0[1]) / (h * h);
   }
-  sensor = { a: limit(turn, turn > 0 ? TILT_MAX : -TILT_MIN), hx: mx - rx, hy: my - ry, t: now };
-  if ($('sensor').dataset.on !== '1') { $('sensor').dataset.on = '1'; $('sensor').textContent = '傾きセンサー: ON'; $('hint').textContent = '右端を持って、左側をクイッと振り上げてピタッと止める。前後に押し引きもできる'; }
+  // show where the phone is about to be, not where it was a moment ago: the sensor and the screen each lag a little
+  const ahead = turn - w * LOOKAHEAD;
+  sensor = { a: limit(ahead, ahead > 0 ? TILT_MAX : -TILT_MIN), hx: mx - rx, hy: my - ry, t: now };
+  if (now - sens.t > 1000) { $('sensor').textContent = `センサー ${Math.round(sens.n * 1000 / (now - sens.t))}回/秒・ジャイロ${hasGyro ? 'あり' : 'なし'}`; sens.n = 0; sens.t = now; }
+  if ($('sensor').dataset.on !== '1') { $('sensor').dataset.on = '1'; sens.t = now; sens.n = 0; $('sensor').textContent = '傾きセンサー: ON'; $('hint').textContent = '右端を持って、左側をクイッと振り上げてピタッと止める。前後に押し引きもできる'; }
 });
 // The gyro's turn in the screen plane. By the spec it is rotationRate.alpha in deg/s, but phones differ
 // (axis order, rad/s, sign), so it is checked against how the accelerometer's "down" turns while the phone is calm.

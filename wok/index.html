@@ -64,6 +64,8 @@ const SHIFT_MAX = 50;                 // px: the farthest the wok slides back an
 const SHIFT_GAIN = 700;               // px of slide per meter of hand movement
 const SPRING_W = 2 * Math.PI * 1.2, SPRING_Z = 0.8; // the slide eases back to the middle
 const STOVE_Y = H - 60;
+const TURN_GAIN = 2.6;                  // the wok turns this many times more than the phone
+const UP_MAX = 7.5, SIDE_MAX = 1.5;       // px per substep: the fastest the rice can fly up and sideways
 const CELL = D, GX = Math.ceil(W / CELL) + 1, GY = Math.ceil(H / CELL) + 1;
 const $ = id => document.getElementById(id);
 function rot(x, y, a) { const c = Math.cos(a), s = Math.sin(a); return [x * c - y * s, x * s + y * c]; }
@@ -100,6 +102,10 @@ function step(a0, s0, a1, s1) {
   for (let i = 0; i < N; i++) {
     vy[i] += G; vx[i] *= 0.997; vy[i] *= 0.997;
     const sp = vx[i] * vx[i] + vy[i] * vy[i]; if (sp > 196) { const f = 14 / Math.sqrt(sp); vx[i] *= f; vy[i] *= f; }
+    if (!lost[i]) { // easy mode: a hard flick can't throw the rice out of reach
+      if (vy[i] < -UP_MAX) vy[i] = -UP_MAX;
+      if (vx[i] > SIDE_MAX) vx[i] = SIDE_MAX; else if (vx[i] < -SIDE_MAX) vx[i] = -SIDE_MAX;
+    }
     const px = x[i], py = y[i]; x[i] += vx[i]; y[i] += vy[i];
     if (lost[i]) continue;
     const [lx, ly] = toLocal(x[i], y[i], a1, s1);
@@ -171,7 +177,7 @@ addEventListener('devicemotion', e => {
   const psi = Math.atan2(grav.y, grav.x);
   if (psi0 === null) psi0 = psi;
   psi0 = wrap(psi0 + wrap(psi - psi0) * Math.min(1, dt / 4));
-  const turn = -wrap(psi - psi0);
+  const turn = -wrap(psi - psi0) * TURN_GAIN;
   // the hand's own acceleration along the screen (m/s^2): what the accelerometer reads minus gravity
   const hx = 9.8 * grav.x - ax;
   const lim = turn > 0 ? TILT_MAX : -TILT_MIN;

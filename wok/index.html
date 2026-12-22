@@ -209,6 +209,7 @@ function step(a0, s0, t0, a1, s1, t1) {
 // ---------- input ----------
 let sensor = null, motionSign = null, psi0 = null, lastT = 0;
 const hlp = { x: 0, y: 0 };
+let gzlp = null;
 const sens = { n: 0, t: 0, gyro: -1e9 }, LOOKAHEAD = 0.02; // s: how far ahead to draw the wok
 const grav = { x: 0, y: 1, ok: false };
 addEventListener('devicemotion', e => {
@@ -219,7 +220,11 @@ addEventListener('devicemotion', e => {
   // gyro: rotationRate.alpha is deg/s, counterclockwise as you look at the screen
   const now = performance.now(), rr = e.rotationRate || {};
   const dt = lastT ? Math.max(0.008, Math.min(0.05, (now - lastT) / 1000)) : 0.016; lastT = now;
-  const w = gyroRate(rr, ax, ay, dt);
+  // Gravity's share in the screen plane is less than 9.8 when the screen leans back (the rest goes through the screen),
+  // so take its size from the slowly changing part of the through-screen reading.
+  const gz = g.z || 0; gzlp = gzlp === null ? gz : gzlp + (gz - gzlp) * Math.min(1, dt / 0.5);
+  const gin = Math.max(2, Math.sqrt(Math.max(0, 96.04 - gzlp * gzlp)));
+  const w = gyroRate(rr, ax, ay, dt, gin);
   // sensor health, shown in the corner: events per second, and whether the phone has a gyro at all
   sens.n++; if (Math.abs(rr.alpha || 0) + Math.abs(rr.beta || 0) + Math.abs(rr.gamma || 0) > 0.01) sens.gyro = now;
   const hasGyro = now - sens.gyro < 2000;
@@ -229,7 +234,7 @@ addEventListener('devicemotion', e => {
     [grav.x, grav.y] = rot(grav.x, grav.y, w * dt);
     // trust the accelerometer only while the phone is calm; mid-swing it also feels the swing itself
     // without a gyro the accelerometer is all there is, so follow it closely
-    const l = Math.hypot(ax, ay) || 1, calm = Math.max(0, 1 - Math.abs(l / 9.8 - 1) * 15) * Math.max(0, 1 - Math.abs(w) / 0.3);
+    const l = Math.hypot(ax, ay) || 1, calm = Math.max(0, 1 - Math.abs(l / gin - 1) * 15) * Math.max(0, 1 - Math.abs(w) / 0.3);
     // only a slow pull (a few seconds): a quick sideways push must stay a push, not be mistaken for a tilt
     const k = hasGyro ? 0.004 * (0.3 + 0.7 * calm) : 0.45;
     grav.x += (ax / l - grav.x) * k; grav.y += (ay / l - grav.y) * k;
@@ -240,7 +245,7 @@ addEventListener('devicemotion', e => {
   if (psi0 === null) psi0 = psi;
   const turn = -wrap(psi - psi0);
   // the hand's own acceleration (m/s^2): what the accelerometer reads minus gravity, turned from the phone's axes to the room's
-  const [mx, my] = rot(9.8 * grav.x - ax, 9.8 * grav.y - ay, turn);
+  const [mx, my] = rot(gin * grav.x - ax, gin * grav.y - ay, turn);
   // A small error in "which way is down" leaves a steady leftover push while the phone is tilted. Only quick pushes are
   // the hand moving, so take out whatever stays the same for longer than about a third of a second.
   const kh = Math.min(1, dt / 0.3); hlp.x += (mx - hlp.x) * kh; hlp.y += (my - hlp.y) * kh;
@@ -253,17 +258,18 @@ addEventListener('devicemotion', e => {
 // The gyro's turn in the screen plane. By the spec it is rotationRate.alpha in deg/s, but phones differ
 // (axis order, rad/s, sign), so it is checked against how the accelerometer's "down" turns while the phone is calm.
 const gcal = { prev: null, xy: [0, 0, 0], xx: [0, 0, 0], yy: 0, c: 0, k: Math.PI / 180 };
-function gyroRate(rr, ax, ay, dt) {
+function gyroRate(rr, ax, ay, dt, gin) {
   const g3 = [rr.alpha || 0, rr.beta || 0, rr.gamma || 0];
   const l = Math.hypot(ax, ay), pa = Math.atan2(ay, ax);
-  if (gcal.prev !== null && Math.abs(l / 9.8 - 1) < 0.05) {
+  if (counting && gcal.prev !== null && Math.abs(l / gin - 1) < 0.05) { // learn only while the phone is held for the countdown; then keep it fixed
     const dpa = wrap(pa - gcal.prev);
     for (let c = 0; c < 3; c++) { const u = g3[c] * dt; gcal.xy[c] = gcal.xy[c] * 0.998 + u * dpa; gcal.xx[c] = gcal.xx[c] * 0.998 + u * u; }
     gcal.yy = gcal.yy * 0.998 + dpa * dpa;
-    if (gcal.yy > 0.003) { // enough turning seen to judge
+    if (gcal.yy > 0.0004) { // enough turning seen to judge
       let best = -1, bc = 0;
       for (let c = 0; c < 3; c++) { const rc = gcal.xx[c] > 1e-9 ? Math.abs(gcal.xy[c]) / Math.sqrt(gcal.xx[c] * gcal.yy) : 0; if (rc > best) { best = rc; bc = c; } }
-      if (best > 0.8) { gcal.c = bc; gcal.k = gcal.xy[bc] / gcal.xx[bc]; }
+      // the scale can only be deg/s or rad/s, either sign: snap to the nearest, so noise can't shrink or stretch the turn
+      if (best > 0.9) { const k = gcal.xy[bc] / gcal.xx[bc], kd = Math.sign(k) * Math.PI / 180, kr = Math.sign(k); gcal.c = bc; gcal.k = Math.abs(Math.log(Math.abs(k) / Math.abs(kd))) < Math.abs(Math.log(Math.abs(k))) ? kd : kr; }
     }
   }
   gcal.prev = pa;

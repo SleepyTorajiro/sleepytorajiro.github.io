@@ -59,7 +59,8 @@ const N = 230, r = 3.3, D = r * 2;
 const wok = { cx: 330, cy: 80, R: 170, rimY: 180, lipY: 150 }; // rimY: the rim on the handle side; lipY: the far side curls up higher, like a real wok
 const ARC0 = Math.asin((wok.rimY - wok.cy) / wok.R), ARC1 = Math.PI - Math.asin((wok.lipY - wok.cy) / wok.R);
 const rimAt = lx => lx < wok.cx ? wok.lipY : wok.rimY;
-const PIV = { x: 540, y: 176 };       // where the hand holds the handle; the wok turns around this point
+const PIV = { x: 330, y: 200 };       // the wok tilts around its own middle; moving it is the accelerometer's job
+const GRIP = { x: 540, y: 176 };      // the end of the handle
 const TILT_MAX = 0.49;                // rad (28 deg): the farthest the wok turns left side up, so it stays on screen
 const TILT_MIN = -0.4;                // rad (23 deg): the farthest it turns left side down
 const SHIFT_MAX = 60;                 // px: the farthest the wok slides back and forth
@@ -85,7 +86,7 @@ function toLocal(qx, qy, a, s, t) { const [u, v] = rot(qx - s - PIV.x, qy - t - 
 const pose = { a: 0, s: 0, t: 0 };
 // points on the wok's outline, to keep it on screen
 const OUTLINE = [];
-{ for (let th = ARC0; th <= ARC1 + 1e-6; th += (ARC1 - ARC0) / 16) OUTLINE.push([wok.cx + (wok.R + 8) * Math.cos(th), wok.cy + (wok.R + 8) * Math.sin(th)]); OUTLINE.push([PIV.x + 24, PIV.y - 12]); }
+{ for (let th = ARC0; th <= ARC1 + 1e-6; th += (ARC1 - ARC0) / 16) OUTLINE.push([wok.cx + (wok.R + 8) * Math.cos(th), wok.cy + (wok.R + 8) * Math.sin(th)]); OUTLINE.push([GRIP.x + 24, GRIP.y - 12]); }
 function room(a) { // how far the wok can slide at this angle and still be fully on screen
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   for (const [px, py] of OUTLINE) { const [qx, qy] = toWorld(px, py, a, 0, 0); x0 = Math.min(x0, qx); x1 = Math.max(x1, qx); y0 = Math.min(y0, qy); y1 = Math.max(y1, qy); }
@@ -205,7 +206,6 @@ function step(a0, s0, t0, a1, s1, t1) {
 // ---------- input ----------
 let sensor = null, motionSign = null, psi0 = null, lastT = 0;
 const sens = { n: 0, t: 0, gyro: -1e9 }, LOOKAHEAD = 0.02; // s: how far ahead to draw the wok
-const turns = [], LC = 0.09; // m: from the wrist to the middle of the phone
 const grav = { x: 0, y: 1, ok: false };
 addEventListener('devicemotion', e => {
   const g = e.accelerationIncludingGravity; if (!g || g.x == null) return;
@@ -232,20 +232,13 @@ addEventListener('devicemotion', e => {
   }
   // how far the phone has turned since the game started (1:1, no drift)
   const psi = Math.atan2(grav.y, grav.x);
-  if (psi0 === null) { psi0 = psi; turns.length = 0; }
+  if (psi0 === null) psi0 = psi;
   const turn = -wrap(psi - psi0);
   // the hand's own acceleration (m/s^2): what the accelerometer reads minus gravity, turned from the phone's axes to the room's
   const [mx, my] = rot(9.8 * grav.x - ax, 9.8 * grav.y - ay, turn);
-  // the phone sits a little in front of the wrist, so turning alone also moves it: take that part out (the turn already shows it)
-  turns.push([turn, dt]); if (turns.length > 3) turns.shift();
-  let rx = 0, ry = 0;
-  if (turns.length === 3) {
-    const P = t => [-LC * Math.cos(t), -LC * Math.sin(t)], p0 = P(turns[0][0]), p1 = P(turns[1][0]), p2 = P(turns[2][0]), h = turns[2][1];
-    rx = (p2[0] - 2 * p1[0] + p0[0]) / (h * h); ry = (p2[1] - 2 * p1[1] + p0[1]) / (h * h);
-  }
   // show where the phone is about to be, not where it was a moment ago: the sensor and the screen each lag a little
   const ahead = turn - Math.max(-0.05, Math.min(0.05, w * LOOKAHEAD)); // at most about 3 degrees ahead
-  sensor = { a: limit(ahead, ahead > 0 ? TILT_MAX : -TILT_MIN), hx: mx - rx, hy: my - ry, t: now };
+  sensor = { a: limit(ahead, ahead > 0 ? TILT_MAX : -TILT_MIN), hx: mx, hy: my, t: now }; // tilt from the gyro, movement from the accelerometer
   if (now - sens.t > 1000) { $('sensor').textContent = `センサー ${Math.round(sens.n * 1000 / (now - sens.t))}回/秒・ジャイロ${hasGyro ? 'あり' : 'なし'}`; sens.n = 0; sens.t = now; }
   if ($('sensor').dataset.on !== '1') { $('sensor').dataset.on = '1'; sens.t = now; sens.n = 0; $('sensor').textContent = '傾きセンサー: ON'; $('hint').textContent = '右端を持って、左側をクイッと振り上げてピタッと止める。前後に押し引きもできる'; }
 });
@@ -354,7 +347,7 @@ function draw() {
   ctx.translate(PIV.x + pose.s, PIV.y + pose.t); ctx.rotate(pose.a); ctx.translate(-PIV.x, -PIV.y);
   const hw = Math.sqrt(wok.R * wok.R - (wok.rimY - wok.cy) ** 2);
   ctx.strokeStyle = '#5a3b22'; ctx.lineWidth = 16; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(wok.cx + hw - 10, wok.rimY - 4); ctx.lineTo(PIV.x + 20, PIV.y - 10); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(wok.cx + hw - 10, wok.rimY - 4); ctx.lineTo(GRIP.x + 20, GRIP.y - 10); ctx.stroke();
   const a0 = ARC0, a1 = ARC1;
   ctx.lineWidth = 9; ctx.strokeStyle = '#4a4f57';
   ctx.beginPath(); ctx.arc(wok.cx, wok.cy, wok.R + 4, a0, a1); ctx.stroke();

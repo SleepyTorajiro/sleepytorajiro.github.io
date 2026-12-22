@@ -204,7 +204,7 @@ function step(a0, s0, t0, a1, s1, t1) {
 
 // ---------- input ----------
 let sensor = null, motionSign = null, psi0 = null, lastT = 0;
-const sens = { n: 0, t: 0, gyro: -1e9 }, LOOKAHEAD = 0.03; // s: how far ahead to draw the wok
+const sens = { n: 0, t: 0, gyro: -1e9 }, LOOKAHEAD = 0.02; // s: how far ahead to draw the wok
 const turns = [], LC = 0.09; // m: from the wrist to the middle of the phone
 const grav = { x: 0, y: 1, ok: false };
 addEventListener('devicemotion', e => {
@@ -244,7 +244,7 @@ addEventListener('devicemotion', e => {
     rx = (p2[0] - 2 * p1[0] + p0[0]) / (h * h); ry = (p2[1] - 2 * p1[1] + p0[1]) / (h * h);
   }
   // show where the phone is about to be, not where it was a moment ago: the sensor and the screen each lag a little
-  const ahead = turn - w * LOOKAHEAD;
+  const ahead = turn - Math.max(-0.05, Math.min(0.05, w * LOOKAHEAD)); // at most about 3 degrees ahead
   sensor = { a: limit(ahead, ahead > 0 ? TILT_MAX : -TILT_MIN), hx: mx - rx, hy: my - ry, t: now };
   if (now - sens.t > 1000) { $('sensor').textContent = `センサー ${Math.round(sens.n * 1000 / (now - sens.t))}回/秒・ジャイロ${hasGyro ? 'あり' : 'なし'}`; sens.n = 0; sens.t = now; }
   if ($('sensor').dataset.on !== '1') { $('sensor').dataset.on = '1'; sens.t = now; sens.n = 0; $('sensor').textContent = '傾きセンサー: ON'; $('hint').textContent = '右端を持って、左側をクイッと振り上げてピタッと止める。前後に押し引きもできる'; }

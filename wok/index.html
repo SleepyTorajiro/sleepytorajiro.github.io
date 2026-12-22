@@ -53,27 +53,42 @@ button:focus-visible,.btn:focus-visible{outline:3px solid var(--ink);outline-off
 <script>
 {
 const W = 640, H = 360;
-const G = 0.22;                       // gravity in px per substep^2 (2 substeps per frame)
-const N = 300, r = 3.3, D = r * 2;
+const G = 0.14;                       // gravity in px per substep^2 (2 substeps per frame)
+const N = 230, r = 3.3, D = r * 2;
 // the wok at rest; it is drawn and collided in its own frame, then turned and slid by the pose below
-const wok = { cx: 300, cy: 60, R: 200, rimY: 180 };
-const PIV = { x: 560, y: 176 };       // where the hand holds the handle; the wok turns around this point
-const TILT_MAX = 0.38;                // rad (about 22 deg): the farthest the wok turns left side up, so it stays on screen
-const TILT_MIN = -0.3;                // rad: the farthest it turns left side down
-const SHIFT_MAX = 50;                 // px: the farthest the wok slides back and forth
-const SHIFT_GAIN = 700;               // px of slide per meter of hand movement
-const SPRING_W = 2 * Math.PI * 1.2, SPRING_Z = 0.8; // the slide eases back to the middle
+const wok = { cx: 330, cy: 80, R: 170, rimY: 180, lipY: 150 }; // rimY: the rim on the handle side; lipY: the far side curls up higher, like a real wok
+const ARC0 = Math.asin((wok.rimY - wok.cy) / wok.R), ARC1 = Math.PI - Math.asin((wok.lipY - wok.cy) / wok.R);
+const rimAt = lx => lx < wok.cx ? wok.lipY : wok.rimY;
+const PIV = { x: 540, y: 176 };       // where the hand holds the handle; the wok turns around this point
+const TILT_MAX = 0.49;                // rad (28 deg): the farthest the wok turns left side up, so it stays on screen
+const TILT_MIN = -0.4;                // rad (23 deg): the farthest it turns left side down
+const SHIFT_MAX = 60;                 // px: the farthest the wok slides back and forth
+const SHIFT_GAIN = 1000;              // px of slide per meter the hand moves (the wok is about 35 cm across)
+const SPRING_W = 2 * Math.PI * 0.8, SPRING_Z = 1; // the slide drifts back to the middle only slowly (accelerometers can't hold a position)
 const STOVE_Y = H - 60;
-const TURN_GAIN = 2.6;                  // the wok turns this many times more than the phone
-const UP_MAX = 7.5, SIDE_MAX = 1.5;       // px per substep: the fastest the rice can fly up and sideways
+const UP_MAX = 6, SIDE_MAX = 2.5;      // px per substep: the fastest the rice can fly up and sideways
+const TICK = 1 / 60;                  // physics runs at 60 steps a second on any screen (60, 90, 120 Hz)
+function limit(t, lim) { // follows the hand 1:1, and only eases off near the edge of the screen
+  const k = 0.8 * lim, m = Math.abs(t); if (m <= k) return t;
+  return Math.sign(t) * (k + (lim - k) * Math.tanh((m - k) / (lim - k)));
+}
 const CELL = D, GX = Math.ceil(W / CELL) + 1, GY = Math.ceil(H / CELL) + 1;
 const $ = id => document.getElementById(id);
 function rot(x, y, a) { const c = Math.cos(a), s = Math.sin(a); return [x * c - y * s, x * s + y * c]; }
 function wrap(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
 // pose: a = turn around the hand (+ = left side up), s = slide along the screen
-function toWorld(px, py, a, s) { const [u, v] = rot(px - PIV.x, py - PIV.y, a); return [PIV.x + u + s, PIV.y + v]; }
-function toLocal(qx, qy, a, s) { const [u, v] = rot(qx - s - PIV.x, qy - PIV.y, -a); return [PIV.x + u, PIV.y + v]; }
-const pose = { a: 0, s: 0 };
+// pose: a = turn around the hand (+ = left side up), s / t = slide sideways / up and down
+function toWorld(px, py, a, s, t) { const [u, v] = rot(px - PIV.x, py - PIV.y, a); return [PIV.x + u + s, PIV.y + v + t]; }
+function toLocal(qx, qy, a, s, t) { const [u, v] = rot(qx - s - PIV.x, qy - t - PIV.y, -a); return [PIV.x + u, PIV.y + v]; }
+const pose = { a: 0, s: 0, t: 0 };
+// points on the wok's outline, to keep it on screen
+const OUTLINE = [];
+{ for (let th = ARC0; th <= ARC1 + 1e-6; th += (ARC1 - ARC0) / 16) OUTLINE.push([wok.cx + (wok.R + 8) * Math.cos(th), wok.cy + (wok.R + 8) * Math.sin(th)]); OUTLINE.push([PIV.x + 24, PIV.y - 12]); }
+function room(a) { // how far the wok can slide at this angle and still be fully on screen
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const [px, py] of OUTLINE) { const [qx, qy] = toWorld(px, py, a, 0, 0); x0 = Math.min(x0, qx); x1 = Math.max(x1, qx); y0 = Math.min(y0, qy); y1 = Math.max(y1, qy); }
+  return { sl: Math.max(-SHIFT_MAX, 4 - x0), sr: Math.min(SHIFT_MAX, W - 4 - x1), tu: Math.max(-SHIFT_MAX, 4 - y0), td: Math.min(SHIFT_MAX, H - 4 - y1) };
+}
 
 // ---------- particles ----------
 const x = new Float32Array(N), y = new Float32Array(N), vx = new Float32Array(N), vy = new Float32Array(N);
@@ -82,7 +97,7 @@ const HEAT = 1 / 2000;                // heat gained per substep while touching 
 let cooking = false;
 const head = new Int32Array(GX * GY), nxt = new Int32Array(N);
 function reset() {
-  pose.a = 0; pose.s = 0;
+  pose.a = 0; pose.s = 0; pose.t = 0;
   let k = 0;
   for (let yy = wok.cy + wok.R - r - 2; k < N; yy -= D * 0.95)
     for (let xx = r; xx < W && k < N; xx += D * 0.95) {
@@ -95,9 +110,9 @@ function reset() {
 }
 reset();
 
-// One substep. The wok moves from pose (a0, s0) to (a1, s1); the rice only feels gravity and the wok's walls.
+// One substep. The wok moves from pose (a0, s0, t0) to (a1, s1, t1); the rice only feels gravity and the wok's walls.
 // A grain touching the wall is carried with the wall's own speed, so when the wok stops sharply the rice keeps going.
-function step(a0, s0, a1, s1) {
+function step(a0, s0, t0, a1, s1, t1) {
   const c1 = Math.cos(a1), sn1 = Math.sin(a1);
   for (let i = 0; i < N; i++) {
     vy[i] += G; vx[i] *= 0.997; vy[i] *= 0.997;
@@ -108,13 +123,14 @@ function step(a0, s0, a1, s1) {
     }
     const px = x[i], py = y[i]; x[i] += vx[i]; y[i] += vy[i];
     if (lost[i]) continue;
-    const [lx, ly] = toLocal(x[i], y[i], a1, s1);
+    const [lx, ly] = toLocal(x[i], y[i], a1, s1, t1);
     const dx = lx - wok.cx, dy = ly - wok.cy, d = Math.hypot(dx, dy);
-    if (ly > wok.rimY && d > wok.R - r) {
-      const [, ply] = toLocal(px, py, a0, s0);
-      if (ply <= wok.rimY && d > wok.R - r * 0.5) { lost[i] = 1; continue; } // came down outside the rim
+    const rim = rimAt(lx);
+    if (ly > rim && d > wok.R - r) {
+      const [, ply] = toLocal(px, py, a0, s0, t0);
+      if (ply <= rim && d > wok.R - r * 0.5) { lost[i] = 1; continue; } // came down outside the rim
       const nlx = dx / d, nly = dy / d, sx = wok.cx + nlx * (wok.R - r), sy = wok.cy + nly * (wok.R - r);
-      const [wx1, wy1] = toWorld(sx, sy, a1, s1), [wx0, wy0] = toWorld(sx, sy, a0, s0);
+      const [wx1, wy1] = toWorld(sx, sy, a1, s1, t1), [wx0, wy0] = toWorld(sx, sy, a0, s0, t0);
       x[i] = wx1; y[i] = wy1;
       const wvx = wx1 - wx0, wvy = wy1 - wy0;            // the wall's speed at that spot
       const nx = nlx * c1 - nly * sn1, ny = nlx * sn1 + nly * c1; // the wall's outward normal on screen
@@ -157,6 +173,7 @@ function step(a0, s0, a1, s1) {
 
 // ---------- input ----------
 let sensor = null, motionSign = null, psi0 = null, lastT = 0;
+const turns = [], LC = 0.09; // m: from the wrist to the middle of the phone
 const grav = { x: 0, y: 1, ok: false };
 addEventListener('devicemotion', e => {
   const g = e.accelerationIncludingGravity; if (!g || g.x == null) return;
@@ -170,18 +187,25 @@ addEventListener('devicemotion', e => {
   if (!grav.ok) { const l = Math.hypot(ax, ay) || 1; grav.x = ax / l; grav.y = ay / l; grav.ok = true; }
   else {
     [grav.x, grav.y] = rot(grav.x, grav.y, w * dt);
-    const l = Math.hypot(ax, ay) || 1; grav.x += (ax / l - grav.x) * 0.03; grav.y += (ay / l - grav.y) * 0.03;
+    // trust the accelerometer only while the phone is calm; mid-swing it also feels the swing itself
+    const l = Math.hypot(ax, ay) || 1, calm = Math.max(0, 1 - Math.abs(l / 9.8 - 1) * 15) * Math.max(0, 1 - Math.abs(w) / 0.3), k = 0.1 * calm;
+    grav.x += (ax / l - grav.x) * k; grav.y += (ay / l - grav.y) * k;
     const m = Math.hypot(grav.x, grav.y) || 1; grav.x /= m; grav.y /= m;
   }
-  // how far the phone has turned since the start; the neutral angle drifts slowly to how you hold it
+  // how far the phone has turned since the game started (1:1, no drift)
   const psi = Math.atan2(grav.y, grav.x);
-  if (psi0 === null) psi0 = psi;
-  psi0 = wrap(psi0 + wrap(psi - psi0) * Math.min(1, dt / 4));
-  const turn = -wrap(psi - psi0) * TURN_GAIN;
-  // the hand's own acceleration along the screen (m/s^2): what the accelerometer reads minus gravity
-  const hx = 9.8 * grav.x - ax;
-  const lim = turn > 0 ? TILT_MAX : -TILT_MIN;
-  sensor = { a: lim * Math.tanh(turn / lim), hx, t: now };
+  if (psi0 === null) { psi0 = psi; turns.length = 0; }
+  const turn = -wrap(psi - psi0);
+  // the hand's own acceleration (m/s^2): what the accelerometer reads minus gravity, turned from the phone's axes to the room's
+  const [mx, my] = rot(9.8 * grav.x - ax, 9.8 * grav.y - ay, turn);
+  // the phone sits a little in front of the wrist, so turning alone also moves it: take that part out (the turn already shows it)
+  turns.push([turn, dt]); if (turns.length > 3) turns.shift();
+  let rx = 0, ry = 0;
+  if (turns.length === 3) {
+    const P = t => [-LC * Math.cos(t), -LC * Math.sin(t)], p0 = P(turns[0][0]), p1 = P(turns[1][0]), p2 = P(turns[2][0]), h = turns[2][1];
+    rx = (p2[0] - 2 * p1[0] + p0[0]) / (h * h); ry = (p2[1] - 2 * p1[1] + p0[1]) / (h * h);
+  }
+  sensor = { a: limit(turn, turn > 0 ? TILT_MAX : -TILT_MIN), hx: mx - rx, hy: my - ry, t: now };
   if ($('sensor').dataset.on !== '1') { $('sensor').dataset.on = '1'; $('sensor').textContent = '傾きセンサー: ON'; $('hint').textContent = '右端を持って、左側をクイッと振り上げてピタッと止める。前後に押し引きもできる'; }
 });
 // touch fallback: swipe up to flick the wok, drag sideways to slide it
@@ -205,7 +229,7 @@ async function askMotion() { try { if (typeof DeviceMotionEvent !== 'undefined' 
 // ---------- game ----------
 let playing = false, counting = false, tCount = 0, tEnd = 0, tosses = 0, air = false, flame = 0;
 function start() {
-  reset(); for (let i = 0; i < 240; i++) step(0, 0, 0, 0); // let the rice settle before the countdown
+  reset(); for (let i = 0; i < 240; i++) step(0, 0, 0, 0, 0, 0); // let the rice settle before the countdown
   tosses = 0; air = false; playing = false; cooking = false; counting = true; tCount = performance.now() + 3000;
   $('start').hidden = true; $('done').hidden = true; $('retry').hidden = false; $('count').hidden = false; $('count').textContent = '3';
   $('time').textContent = '30.0';
@@ -267,11 +291,11 @@ function draw() {
   }
   // the wok, turned and slid by the hand
   ctx.save();
-  ctx.translate(PIV.x + pose.s, PIV.y); ctx.rotate(pose.a); ctx.translate(-PIV.x, -PIV.y);
+  ctx.translate(PIV.x + pose.s, PIV.y + pose.t); ctx.rotate(pose.a); ctx.translate(-PIV.x, -PIV.y);
   const hw = Math.sqrt(wok.R * wok.R - (wok.rimY - wok.cy) ** 2);
   ctx.strokeStyle = '#5a3b22'; ctx.lineWidth = 16; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(wok.cx + hw - 10, wok.rimY - 4); ctx.lineTo(PIV.x + 20, PIV.y - 10); ctx.stroke();
-  const a0 = Math.asin((wok.rimY - wok.cy) / wok.R), a1 = Math.PI - a0;
+  const a0 = ARC0, a1 = ARC1;
   ctx.lineWidth = 9; ctx.strokeStyle = '#4a4f57';
   ctx.beginPath(); ctx.arc(wok.cx, wok.cy, wok.R + 4, a0, a1); ctx.stroke();
   const gw = ctx.createRadialGradient(wok.cx - 50, wok.cy + 100, 10, wok.cx, wok.cy + 80, 160); gw.addColorStop(0, '#30343a'); gw.addColorStop(1, '#14161a');
@@ -288,36 +312,49 @@ function draw() {
   }
   // rim highlight
   ctx.save();
-  ctx.translate(PIV.x + pose.s, PIV.y); ctx.rotate(pose.a); ctx.translate(-PIV.x, -PIV.y);
+  ctx.translate(PIV.x + pose.s, PIV.y + pose.t); ctx.rotate(pose.a); ctx.translate(-PIV.x, -PIV.y);
   ctx.strokeStyle = '#8a929c'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(wok.cx, wok.cy, wok.R + 6, a0 - 0.02, a0 + 0.05); ctx.stroke();
   ctx.beginPath(); ctx.arc(wok.cx, wok.cy, wok.R + 6, a1 - 0.05, a1 + 0.02); ctx.stroke();
   ctx.restore();
 }
 
-let shift = 0, shiftV = 0;
+let shift = 0, shiftV = 0, lift = 0, liftV = 0;
+let lastF = 0, acc = 0;
 function frame(now) {
-  // where the hand puts the wok this frame
-  let ta = 0, hx = 0;
+  acc += lastF ? Math.min(0.1, (now - lastF) / 1000) : TICK; lastF = now;
+  while (acc >= TICK - 1e-6) { tick(now); acc -= TICK; }
+  draw();
+  requestAnimationFrame(frame);
+}
+function tick(now) {
+  // where the hand puts the wok this step
+  let ta = 0, hx = 0, hy = 0;
   const live = sensor && now - sensor.t < 500;
-  if (live) { ta = sensor.a; hx = sensor.hx; }
+  if (live) { ta = sensor.a; hx = sensor.hx; hy = sensor.hy; }
   else if (anim.length) ta = anim.shift();
-  const dtf = 1 / 60;
-  if (counting) { ta = 0; shift = 0; shiftV = 0; psi0 = null; anim = []; } // hold still until the countdown ends
+  const dtf = TICK;
+  if (counting) { ta = 0; shift = shiftV = lift = liftV = 0; psi0 = null; anim = []; } // hold still until the countdown ends
   else {
-    shiftV += (SHIFT_GAIN * hx + SPRING_W * SPRING_W * (dragShift - shift) - 2 * SPRING_Z * SPRING_W * shiftV) * dtf;
-    shift += shiftV * dtf;
+    // the hand's movement: its acceleration, integrated, with a slow pull back to the middle
+    const ww = SPRING_W * SPRING_W, dmp = 2 * SPRING_Z * SPRING_W;
+    shiftV += (SHIFT_GAIN * hx + ww * (dragShift - shift) - dmp * shiftV) * dtf; shift += shiftV * dtf;
+    liftV += (SHIFT_GAIN * hy - ww * lift - dmp * liftV) * dtf; lift += liftV * dtf;
+    // the wok stops at the edge of the screen (a hard stop, like hitting the end of your reach)
+    const rm = room(ta);
+    if (shift < rm.sl) { shift = rm.sl; shiftV = Math.max(0, shiftV); } else if (shift > rm.sr) { shift = rm.sr; shiftV = Math.min(0, shiftV); }
+    if (lift < rm.tu) { lift = rm.tu; liftV = Math.max(0, liftV); } else if (lift > rm.td) { lift = rm.td; liftV = Math.min(0, liftV); }
   }
-  const a0 = pose.a, s0 = pose.s, a1 = ta, s1 = SHIFT_MAX * Math.tanh(shift / SHIFT_MAX);
-  const dyn = Math.min(1, Math.abs(a1 - a0) * 8 + Math.abs(s1 - s0) / 6);
+  const a0 = pose.a, s0 = pose.s, t0 = pose.t, a1 = ta, s1 = shift, t1 = lift;
+  const dyn = Math.min(1, Math.abs(a1 - a0) * 8 + Math.hypot(s1 - s0, t1 - t0) / 6);
   flame += (dyn - flame) * 0.1;
   if (!counting) {
-    const am = (a0 + a1) / 2, sm = (s0 + s1) / 2;
-    step(a0, s0, am, sm); step(am, sm, a1, s1);
+    const am = (a0 + a1) / 2, sm = (s0 + s1) / 2, tm = (t0 + t1) / 2;
+    step(a0, s0, t0, am, sm, tm); step(am, sm, tm, a1, s1, t1);
   }
-  pose.a = a1; pose.s = s1;
+  pose.a = a1; pose.s = s1; pose.t = t1;
   let up = 0, inside = 0;
-  for (let i = 0; i < N; i++) if (!lost[i]) { inside++; if (toLocal(x[i], y[i], pose.a, pose.s)[1] < wok.rimY - 25) up++; }
-  if (!air && up > inside * 0.25) { air = true; if (playing) tosses++; }
+  for (let i = 0; i < N; i++) if (!lost[i]) { inside++; if (toLocal(x[i], y[i], pose.a, pose.s, pose.t)[1] < wok.rimY - 10) up++; }
+  if (!air && up > inside * 0.2) { air = true; if (playing) tosses++; }
   if (air && up < inside * 0.05) air = false;
   if (counting) {
     const c = Math.ceil((tCount - now) / 1000);
@@ -330,8 +367,6 @@ function frame(now) {
     $('cook').textContent = `ちょうど ${d.good}%・焦げ ${d.burnt}%`;
     if (left <= 0) finish();
   }
-  draw();
-  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 window.__wok = { toss, start, pose, stats: () => ({ tosses, kept: +kept().toFixed(2), ...doneness() }) };

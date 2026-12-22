@@ -65,7 +65,8 @@ const TILT_MAX = 0.49;                // rad (28 deg): the farthest the wok turn
 const TILT_MIN = -0.4;                // rad (23 deg): the farthest it turns left side down
 const SHIFT_MAX = 60;                 // px: the farthest the wok moves up and down
 const SLIDE_MAX = 140, SLIDE_GAIN = 2000; // forward/back (along the screen): reaches farther and responds 2x more strongly
-const SLIDE_W = 2 * Math.PI * 0.5;    // and drifts back to the middle more slowly
+const STILL_A = 0.6, STILL_T = 0.08;  // m/s^2, s: below this for this long, the hand counts as stopped
+const SLIDE_BACK = 1.2;               // s: how slowly the wok drifts back to the middle after a push
 const SHIFT_GAIN = 1000;              // px of slide per meter the hand moves (the wok is about 35 cm across)
 const SPRING_W = 2 * Math.PI * 0.8, SPRING_Z = 1; // the slide drifts back to the middle only slowly (accelerometers can't hold a position)
 const STOVE_Y = H - 60;
@@ -245,7 +246,7 @@ addEventListener('devicemotion', e => {
   const kh = Math.min(1, dt / 0.3); hlp.x += (mx - hlp.x) * kh; hlp.y += (my - hlp.y) * kh;
   // show where the phone is about to be, not where it was a moment ago: the sensor and the screen each lag a little
   const ahead = turn - Math.max(-0.05, Math.min(0.05, w * LOOKAHEAD)); // at most about 3 degrees ahead
-  sensor = { a: limit(ahead, ahead > 0 ? TILT_MAX : -TILT_MIN), hx: mx - hlp.x, hy: my - hlp.y, t: now }; // tilt from the gyro, movement from the accelerometer
+  sensor = { a: limit(ahead, ahead > 0 ? TILT_MAX : -TILT_MIN), hx: mx, hy: my - hlp.y, t: now }; // tilt from the gyro, movement from the accelerometer
   if (now - sens.t > 1000) { $('sensor').textContent = `センサー ${Math.round(sens.n * 1000 / (now - sens.t))}回/秒・ジャイロ${hasGyro ? 'あり' : 'なし'}`; sens.n = 0; sens.t = now; }
   if ($('sensor').dataset.on !== '1') { $('sensor').dataset.on = '1'; sens.t = now; sens.n = 0; $('sensor').textContent = '傾きセンサー: ON'; $('hint').textContent = '右端を持って、左側をクイッと振り上げてピタッと止める。前後に押し引きもできる'; }
 });
@@ -378,7 +379,7 @@ function draw() {
   ctx.restore();
 }
 
-let shift = 0, shiftV = 0, lift = 0, liftV = 0;
+let shift = 0, shiftV = 0, lift = 0, liftV = 0, slideM = 0, slideQ = 0;
 let lastF = 0, acc = 0;
 function frame(now) {
   acc += lastF ? Math.min(0.1, (now - lastF) / 1000) : TICK; lastF = now;
@@ -393,15 +394,21 @@ function tick(now) {
   if (live) { ta = sensor.a; hx = sensor.hx; hy = sensor.hy; }
   else if (anim.length) ta = anim.shift();
   const dtf = TICK;
-  if (counting) { ta = 0; shift = shiftV = lift = liftV = 0; psi0 = null; anim = []; } // hold still until the countdown ends
+  if (counting) { ta = 0; shift = shiftV = lift = liftV = slideM = slideQ = 0; psi0 = null; anim = []; } // hold still until the countdown ends
   else {
     // the hand's movement: its acceleration, integrated, with a slow pull back to the middle
     const ww = SPRING_W * SPRING_W, dmp = 2 * SPRING_Z * SPRING_W;
-    shiftV += (SLIDE_GAIN * hx + SLIDE_W * SLIDE_W * (dragShift - shift) - 2 * SLIDE_W * shiftV) * dtf; shift += shiftV * dtf;
+    // forward/back: the hand's acceleration adds up to its speed, and the speed to its position.
+    // When the acceleration has been near zero for a moment the hand has stopped, so its speed is set back toward zero
+    // (this keeps small sensor errors from adding up), and the wok then drifts slowly back to the middle.
+    shiftV += hx * dtf;
+    if (Math.abs(hx) < STILL_A) { slideQ += dtf; if (slideQ > STILL_T) shiftV *= 0.7; } else slideQ = 0;
+    slideM += (shiftV - slideM / SLIDE_BACK) * dtf;
+    shift = slideM * SLIDE_GAIN + dragShift;
     liftV += (SHIFT_GAIN * hy - ww * lift - dmp * liftV) * dtf; lift += liftV * dtf;
     // the wok stops at the edge of the screen (a hard stop, like hitting the end of your reach)
     const rm = room(ta);
-    if (shift < rm.sl) { shift = rm.sl; shiftV = Math.max(0, shiftV); } else if (shift > rm.sr) { shift = rm.sr; shiftV = Math.min(0, shiftV); }
+    if (shift < rm.sl || shift > rm.sr) { shift = Math.max(rm.sl, Math.min(rm.sr, shift)); slideM = (shift - dragShift) / SLIDE_GAIN; shiftV = 0; }
     if (lift < rm.tu) { lift = rm.tu; liftV = Math.max(0, liftV); } else if (lift > rm.td) { lift = rm.td; liftV = Math.min(0, liftV); }
   }
   const a0 = pose.a, s0 = pose.s, t0 = pose.t, a1 = ta, s1 = shift, t1 = lift;

@@ -205,6 +205,8 @@ function step(a0, s0, t0, a1, s1, t1) {
 
 // ---------- input ----------
 let sensor = null, motionSign = null, psi0 = null, lastT = 0;
+let zlp = null;
+const Z_DIR = 1;                      // pulling the phone toward you moves the wok toward the handle (right); pushing it away moves it left
 const sens = { n: 0, t: 0, gyro: -1e9 }, LOOKAHEAD = 0.02; // s: how far ahead to draw the wok
 const grav = { x: 0, y: 1, ok: false };
 addEventListener('devicemotion', e => {
@@ -236,9 +238,15 @@ addEventListener('devicemotion', e => {
   const turn = -wrap(psi - psi0);
   // the hand's own acceleration (m/s^2): what the accelerometer reads minus gravity, turned from the phone's axes to the room's
   const [mx, my] = rot(9.8 * grav.x - ax, 9.8 * grav.y - ay, turn);
+  // forward and back: pushing the phone away from you or pulling it toward you (the axis through the screen).
+  // Use the gravity-free reading when the phone gives one; otherwise take out the slowly changing part (gravity).
+  const la = e.acceleration;
+  let hz;
+  if (la && la.z != null) hz = la.z * motionSign;
+  else { const gz = (g.z || 0) * motionSign; zlp = zlp === null ? gz : zlp + (gz - zlp) * Math.min(1, dt / 0.4); hz = gz - zlp; }
   // show where the phone is about to be, not where it was a moment ago: the sensor and the screen each lag a little
   const ahead = turn - Math.max(-0.05, Math.min(0.05, w * LOOKAHEAD)); // at most about 3 degrees ahead
-  sensor = { a: limit(ahead, ahead > 0 ? TILT_MAX : -TILT_MIN), hx: mx, hy: my, t: now }; // tilt from the gyro, movement from the accelerometer
+  sensor = { a: limit(ahead, ahead > 0 ? TILT_MAX : -TILT_MIN), hx: Z_DIR * hz, hy: my, t: now }; // tilt from the gyro, movement from the accelerometer
   if (now - sens.t > 1000) { $('sensor').textContent = `センサー ${Math.round(sens.n * 1000 / (now - sens.t))}回/秒・ジャイロ${hasGyro ? 'あり' : 'なし'}`; sens.n = 0; sens.t = now; }
   if ($('sensor').dataset.on !== '1') { $('sensor').dataset.on = '1'; sens.t = now; sens.n = 0; $('sensor').textContent = '傾きセンサー: ON'; $('hint').textContent = '右端を持って、左側をクイッと振り上げてピタッと止める。前後に押し引きもできる'; }
 });

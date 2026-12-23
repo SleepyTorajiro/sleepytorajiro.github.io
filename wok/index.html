@@ -138,7 +138,7 @@ function verticalRoom(a) {
 const x = new Float32Array(N), y = new Float32Array(N), vx = new Float32Array(N), vy = new Float32Array(N);
 const lost = new Uint8Array(N), col = new Uint8Array(N), ang = new Float32Array(N), heat = new Float32Array(N);
 const COOKED = 0.3;
-const HEAT = 0.0006;                  // Heat per substep at the bottom of the wok
+const HEAT = 0.0009;                  // Heat per substep at the bottom of the wok
 let cooking = false;
 const head = new Int32Array(GX * GY), nxt = new Int32Array(N), stk = new Float32Array(N);
 const ROLL_RESISTANCE = 0.1;

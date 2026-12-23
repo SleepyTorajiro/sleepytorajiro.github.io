@@ -602,10 +602,17 @@ $('go').addEventListener('click', async () => {
 });
 $('again').addEventListener('click', start);
 function kept() { let c = 0; for (let i = 0; i < N; i++) c += lost[i] ? 0 : 1; return c / N; }
-function doneness() { // share of the rice still in the pan that is raw, just right, burnt
-  let n = 0, raw = 0, good = 0, burnt = 0;
-  for (let i = 0; i < N; i++) if (!lost[i]) { n++; if (heat[i] < COOKED) raw++; else if (heat[i] <= 0.8) good++; else burnt++; }
-  n = n || 1; return { raw: Math.round(raw / n * 100), good: Math.round(good / n * 100), burnt: Math.round(burnt / n * 100) };
+function doneness() {
+  // Use the original serving as the denominator. Spilled grains earn no credit.
+  let raw = 0, good = 0, burnt = 0;
+  for (let i = 0; i < N; i++) {
+    if (lost[i]) continue;
+    if (heat[i] < COOKED) raw++;
+    else if (heat[i] <= 0.8) good++;
+    else burnt++;
+  }
+  // A perfect score requires every grain to be cooked and still in the wok.
+  return { raw: Math.round(raw * 100 / N), good: Math.floor(good * 100 / N), burnt: Math.round(burnt * 100 / N) };
 }
 function finish() {
   playing = false; cooking = false; $('debugToggle').hidden = $('center').hidden = $('retry').hidden = true; showDebug();

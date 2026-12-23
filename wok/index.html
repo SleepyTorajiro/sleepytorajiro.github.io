@@ -40,7 +40,7 @@ button:focus-visible,.btn:focus-visible{outline:3px solid var(--ink);outline-off
 <section class="card" id="turn" hidden><div><h2>横向きにしてください</h2><p>中華鍋は横持ちで遊びます。画面の自動回転がオフなら、オンにしてください。</p></div></section>
 <section class="card" id="start"><div>
 <h2>チャーハンをあおれ</h2>
-<p>スマホを横向きにし、画面をこちらに向けて右端を握ります。カウント中は水平に。左端をクイッと上げて止め、ゆっくり戻します。左右に動かすと鍋を押し引きできます。</p>
+<p>スマホを横向きにし、画面をこちらに向けて右端を握ります。カウント中は水平に。左端をクイッと上げて止め、ゆっくり戻します。左に押すと前進、右に引くと後退します。</p>
 <button id="go">火をつける</button>
 </div></section>
 <section class="card" id="done" hidden><div>
@@ -63,7 +63,7 @@ const GRIP = { x: 540, y: 176 };
 const PIV = GRIP; // the renderer and the collision solver rotate around the same hand
 const TILT_MAX = 0.35, TILT_MIN = -0.35; // keep the far lip on screen with the longer lever
 const SHIFT_MAX = 60;                 // px: the farthest the wok moves up and down
-const SLIDE_MAX = 140, SLIDE_GAIN = 1800;
+const SLIDE_MAX = 140, SLIDE_GAIN = 1450;
 const DEAD_ZONE = 0.35; // m/s²
 const clean = a => Math.sign(a) * Math.max(0, Math.min(12, Math.abs(a) - DEAD_ZONE));
 const SHIFT_GAIN = 1000;              // px of slide per meter the hand moves (the wok is about 35 cm across)
@@ -210,7 +210,44 @@ let sensor = null, motionSign = null, psi0 = null, lastT = 0, lastOrientation = 
 const bias = { x: 0, y: 0 };
 let gzlp = null;
 const sens = { n: 0, t: 0 }, LOOKAHEAD = 0.012;
+// Horizontal strokes use sensor time so each braking sample is applied once.
+const slide = { x: 0, v: 0, quiet: 0, active: 0 };
+function resetSlide() {
+  slide.x = slide.v = slide.quiet = slide.active = 0;
+}
+function updateSlide(a, dt) {
+  const moving = Math.abs(a) > (slide.active ? 0.18 : 0.45);
+  if (moving) {
+    slide.quiet = 0;
+    slide.active += dt;
+  } else {
+    slide.quiet += dt;
+    a = 0;
+  }
+  // A short coast allows constant-speed travel. Then hold before recentering.
+  if (slide.quiet >= 0.08) {
+    slide.v = slide.active = 0;
+    if (slide.quiet > 0.4) slide.x *= Math.exp(-dt / 0.24);
+    return;
+  }
+  if (!slide.active) return;
+  // Bound sustained tilt errors without cancelling the braking part of a stroke.
+  if (slide.active > 0.65) {
+    slide.v = 0;
+    slide.x *= Math.exp(-dt / 0.24);
+    return;
+  }
+  const v = slide.v;
+  slide.v = Math.max(-1.6, Math.min(1.6, v + Math.max(-18, Math.min(18, a)) * dt));
+  if (v * a < 0 && (v * slide.v <= 0 || Math.abs(slide.v) < 0.012)) {
+    slide.active = dt; // allow another stroke without a pause
+    if (Math.abs(slide.v) < 0.012) slide.v = 0;
+  }
+  const dx = (v + slide.v) * 0.5 * dt * SLIDE_GAIN;
+  slide.x = Math.max(-SLIDE_MAX, Math.min(SLIDE_MAX, slide.x + dx));
+}
 function resetMotion() {
+  resetSlide();
   sensor = motionSign = psi0 = gzlp = gcal.prev = null;
   lastT = 0; grav.ok = false;
   bias.x = bias.y = 0;
@@ -268,14 +305,18 @@ addEventListener('devicemotion', e => {
   // Include deceleration at the instant the wrist stops.
   const steady = 1 / (1 + (Math.max(spin, sensor?.spin ?? 0) / 1.2) ** 2);
   const ahead = turn - Math.max(-0.035, Math.min(0.035, w * LOOKAHEAD));
+  if (playing) {
+    const elapsed = sensor ? (now - sensor.t) / 1000 : dt;
+    if (elapsed > 0.08) resetSlide();
+    else updateSlide((mx - bias.x) * (0.25 + 0.75 * steady), Math.max(0, elapsed));
+  }
   sensor = { a: limit(ahead, ahead > 0 ? TILT_MAX : -TILT_MIN), turn, spin,
-    hx: clean(mx - bias.x) * (0.25 + 0.75 * steady),
     hy: clean(my - bias.y) * steady, t: now };
   if (now - sens.t > 1000) { $('sensor').textContent = `センサー ${Math.round(sens.n * 1000 / (now - sens.t))}回/秒・ジャイロ${hasGyro ? 'あり' : 'なし'}`; sens.n = 0; sens.t = now; }
   if ($('sensor').dataset.on !== '1') {
     $('sensor').dataset.on = '1'; sens.t = now; sens.n = 0;
     $('sensor').textContent = '傾きセンサー: ON';
-    $('hint').textContent = '右端を握り、左端を上げて止める・左右に動かして押し引き';
+    $('hint').textContent = '右端を握り、左端を上げて止める・左に押して前進、右に引いて後退';
   }
 });
 // The gyro's turn in the screen plane. By the spec it is rotationRate.alpha in deg/s, but phones differ
@@ -409,7 +450,7 @@ function draw() {
   ctx.restore();
 }
 
-let shift = 0, shiftV = 0, lift = 0, liftV = 0, slidePx = 0;
+let shift = 0, lift = 0, liftV = 0;
 let lastF = 0, acc = 0;
 function frame(now) {
   acc += lastF ? Math.min(0.1, (now - lastF) / 1000) : TICK; lastF = now;
@@ -419,7 +460,7 @@ function frame(now) {
 }
 function tick(now) {
   // where the hand puts the wok this step
-  let ta = 0, hx = 0, hy = 0;
+  let ta = 0, hy = 0;
   const live = sensor && now - sensor.t < 500;
   if (!live && $('sensor').dataset.on === '1') {
     $('sensor').dataset.on = '0'; $('sensor').textContent = 'タッチ操作';
@@ -428,22 +469,22 @@ function tick(now) {
   if (live) {
     ta = sensor.a;
     const fresh = now - sensor.t < 80;
-    if (fresh) { hx = sensor.hx; hy = sensor.hy; }
+    if (fresh) hy = sensor.hy;
   }
   else if (anim.length) ta = anim.shift();
   const dtf = TICK;
-  if (counting) { ta = 0; shift = shiftV = lift = liftV = slidePx = 0; psi0 = null; anim = []; } // hold still until the countdown ends
+  if (counting) { ta = 0; shift = lift = liftV = 0; psi0 = null; anim = []; } // hold still until the countdown ends
   else {
     // the hand's movement: its acceleration, integrated, with a slow pull back to the middle
     const ww = SPRING_W * SPRING_W, dmp = 2 * SPRING_Z * SPRING_W;
-    // Damping and a centering spring bound drift even during a sustained bias.
-    shiftV += (SLIDE_GAIN * hx - ww * slidePx - dmp * shiftV) * dtf;
-    slidePx += shiftV * dtf;
-    shift = slidePx + dragShift;
+    // Interpolate the measured position at physics rate, including low-rate sensors.
+    const rm = room(ta);
+    const raw = live && now - sensor.t < 100 ? slide.x : 0;
+    const target = limit(raw, raw < 0 ? -rm.sl : rm.sr);
+    shift += (target + dragShift - shift) * (1 - Math.exp(-dtf / 0.025));
     liftV += (SHIFT_GAIN * hy - ww * lift - dmp * liftV) * dtf; lift += liftV * dtf;
     // the wok stops at the edge of the screen (a hard stop, like hitting the end of your reach)
-    const rm = room(ta);
-    if (shift < rm.sl || shift > rm.sr) { shift = Math.max(rm.sl, Math.min(rm.sr, shift)); slidePx = shift - dragShift; shiftV = 0; }
+    shift = Math.max(rm.sl, Math.min(rm.sr, shift));
     if (lift < rm.tu) { lift = rm.tu; liftV = Math.max(0, liftV); } else if (lift > rm.td) { lift = rm.td; liftV = Math.min(0, liftV); }
   }
   const a0 = pose.a, s0 = pose.s, t0 = pose.t, a1 = ta, s1 = shift, t1 = lift;

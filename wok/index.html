@@ -49,6 +49,7 @@ button:focus-visible,.btn:focus-visible{outline:3px solid var(--ink);outline-off
   <div>下 ↓ <span id="meter"><span id="marker" style="left:50%"></span></span> ↑ 上　<span id="readout"></span></div>
   <div id="values"></div>
   <div id="axes"></div>
+  <div id="rates"></div>
 </div>
 <div id="count" hidden>3</div>
 <p id="hint">上下ドラッグで移動・素早く上にスワイプしてあおる</p>
@@ -287,17 +288,17 @@ function gyroTarget(turn, w, dt) {
   gyro.onset += dt;
   return GYRO_GAIN * turn - Math.max(-0.035, Math.min(0.035, w * lead));
 }
-function integrateGyro(alpha, dt) {
-  if (!Number.isFinite(alpha)) { gyro.quiet = 0; return 0; }
+function integrateGyro(degPerSec, dt) {
+  if (!Number.isFinite(degPerSec)) { gyro.quiet = 0; return 0; }
   if (counting) {
     gyro.turn = 0;
-    if (Math.abs(alpha) < 2) {
+    if (Math.abs(degPerSec) < 2) {
       gyro.samples++;
-      gyro.bias += (alpha - gyro.bias) / gyro.samples;
+      gyro.bias += (degPerSec - gyro.bias) / gyro.samples;
     }
     return 0;
   }
-  const rate = alpha - gyro.bias; // degrees per second
+  const rate = degPerSec - gyro.bias; // degrees per second
   gyro.quiet = Math.abs(rate) < 0.35 ? gyro.quiet + dt : 0;
   if (gyro.quiet > 0.5) gyro.bias += rate * dt * 0.5;
   const w = Math.abs(rate) < 0.15 ? 0 : rate * Math.PI / 180;
@@ -312,7 +313,7 @@ function resetMotion() {
   lastT = 0; grav.ok = false;
   liftBias = 0;
   gcal.xx.fill(0); gcal.xy.fill(0); gcal.yy = 0;
-  gcal.c = 0; gcal.k = Math.PI / 180;
+  gcal.c = 2; gcal.k = Math.PI / 180;
 }
 const grav = { x: 0, y: 1, ok: false };
 // Gravity estimation is used for translation and the optional legacy mode.
@@ -367,11 +368,13 @@ addEventListener('devicemotion', e => {
   gyro.stamp = stamp;
   const gyroDt = interval > 0 && interval <= 0.1 ? interval : 0;
   const dt = classic ? (elapsed ? Math.max(0.008, Math.min(0.05, elapsed)) : 0.016) : gyroDt;
-  const alphaOK = Number.isFinite(rr.alpha);
-  const gyroW = classic ? 0 : integrateGyro(rr.alpha, gyroDt);
-  const motion = estimateMotion(g, oa, rr, dt, gyroW, alphaOK);
+  // DeviceMotion rotationRate is X/Y/Z in alpha/beta/gamma order.
+  // The screen normal is always Z, including both landscape orientations.
+  const gyroOK = Number.isFinite(rr.gamma);
+  const gyroW = classic ? 0 : integrateGyro(rr.gamma, gyroDt);
+  const motion = estimateMotion(g, oa, rr, dt, gyroW, gyroOK);
   // An occasional missing sample should hold the pan, not snap it flat.
-  if (alphaOK) gyro.validAt = now;
+  if (gyroOK) gyro.validAt = now;
   const hasGyro = classic && motion ? motion.hasGyro : now - gyro.validAt < 120;
   const turn = classic && motion ? motion.turn : gyro.turn;
   const w = classic && motion ? motion.w : gyroW;
@@ -393,7 +396,7 @@ addEventListener('devicemotion', e => {
     }
   }
   sensor = { a: limit(ahead, ahead > 0 ? TILT_MAX : -TILT_MIN), turn, spin, my, hy,
-    w, hasGyro, xyz: [g.x, g.y, g.z], t: now };
+    w, hasGyro, rates: [rr.alpha, rr.beta, rr.gamma], xyz: [g.x, g.y, g.z], t: now };
   if (now - sens.t > 1000) { $('sensor').textContent = `センサー ${Math.round(sens.n * 1000 / (now - sens.t))}回/秒・ジャイロ${hasGyro ? 'あり' : 'なし'}`; sens.n = 0; sens.t = now; }
   if ($('sensor').dataset.on !== '1') {
     $('sensor').dataset.on = '1'; sens.t = now; sens.n = 0;
@@ -401,9 +404,9 @@ addEventListener('devicemotion', e => {
     $('hint').textContent = !classic && !hasGyro ? '上にスワイプしてあおる' : '右端を握り、左端を上げて止める・スマホ全体を上下して鍋を移動';
   }
 });
-// The gyro's turn in the screen plane. By the spec it is rotationRate.alpha in deg/s, but phones differ
+// The gyro's turn in the screen plane. By the spec it is rotationRate.gamma in deg/s, but phones differ
 // (axis order, rad/s, sign), so it is checked against how the accelerometer's "down" turns while the phone is calm.
-const gcal = { prev: null, xy: [0, 0, 0], xx: [0, 0, 0], yy: 0, c: 0, k: Math.PI / 180 };
+const gcal = { prev: null, xy: [0, 0, 0], xx: [0, 0, 0], yy: 0, c: 2, k: Math.PI / 180 };
 function gyroRate(rr, ax, ay, dt, gin) {
   const g3 = [rr.alpha || 0, rr.beta || 0, rr.gamma || 0];
   const l = Math.hypot(ax, ay), pa = Math.atan2(ay, ax);
@@ -442,11 +445,16 @@ function updateDebug(now) {
   $('readout').textContent = state + '　高さ ' + signed(Math.round(-pose.t), 0) + ' px';
   if (!fresh) {
     $('values').textContent = sensor ? 'センサー更新待ち' : 'センサー未受信・タッチ操作可';
+    $('rates').textContent = '';
     $('axes').textContent = 'スマホを横に持ち、画面を自分に向けてください';
     return;
   }
   $('values').textContent = '上下加速度 ' + signed(-sensor.my,2) + ' → 鍋への入力 ' + signed(-sensor.hy,2) +
     ' m/s²　推定速度 ' + signed(-vertical.v,2) + ' m/s';
+  const labels = ['α', 'β', 'γ'];
+  const used = classic ? gcal.c : 2;
+  $('rates').textContent = '角速度 ' + sensor.rates.map((v,i) => labels[i] + ' ' + signed(v,0)).join('　') +
+    ' °/s　使用軸 ' + (sensor.hasGyro ? labels[used] : 'なし');
   $('axes').textContent = '重力込み XYZ ' + sensor.xyz.map(v => signed(v)).join(' / ') +
     (classic ? ' m/s²　傾き ' : ' m/s²　手首 ') + signed(sensor.turn * 180 / Math.PI) + '°' +
     (classic ? '' : ' → 鍋 ' + signed(pose.a * 180 / Math.PI) + '°') + '　回転 ' +

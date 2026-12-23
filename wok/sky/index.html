@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>中華鍋あおり ｜ 俯瞰版</title>
+<meta name="description" content="画面を天井に向けて横持ちし、左端を持ち上げてチャーハンをあおる物理ゲーム。鍋を斜め上から見る俯瞰版。">
+<style>
+:root{--bg:#17100c;--ink:#fff3e6;--sub:#c9b39c;--acc:#ff7a1a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hiragino Maru Gothic ProN","M PLUS Rounded 1c",system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#stage{position:fixed;inset:0;width:100%;height:100%;display:block}
+header{position:fixed;top:0;left:0;right:0;padding:12px 16px;display:flex;justify-content:space-between;gap:12px;pointer-events:none}
+h1{margin:0;font-size:20px;line-height:1.2}
+#hud{text-align:right;font-variant-numeric:tabular-nums;color:var(--sub);font-size:14px}
+#hud b{display:block;font-size:26px;color:var(--ink);line-height:1.1}
+#retry,#center,#debugToggle{position:fixed;left:12px;top:44px;padding:6px 14px;min-height:36px;font-size:14px;background:#ffffff22;color:var(--ink)}
+#center{left:118px}
+#debugToggle{left:236px}
+#debugToggle[aria-pressed=true]{background:#ffc766;color:#271805}
+#debug{position:fixed;bottom:0;left:0;right:0;background:#120f0de8;color:#ffefdc;text-align:center;font:600 clamp(11px,1.85vw,14px)/1.42 system-ui,sans-serif;font-variant-numeric:tabular-nums;pointer-events:none;padding:3px 4px max(4px,env(safe-area-inset-bottom))}
+#readout{color:#ffd177}
+#meter{display:inline-block;vertical-align:middle;position:relative;width:18vw;height:7px;border-radius:5px;background:linear-gradient(to right,#67594c 49%,white 49% 51%,#67594c 51%);margin:0 6px}
+#marker{position:absolute;top:-2px;left:50%;width:11px;height:11px;border-radius:50%;transform:translateX(-50%);background:#62eac4}
+@media(max-width:600px){#retry,#center,#debugToggle{padding:5px 8px;font-size:12px}#center{left:100px}#debugToggle{left:199px}}
+#retry[hidden],#center[hidden],#debugToggle[hidden]{display:none}
+#count{position:fixed;inset:0;display:grid;place-items:center;font-size:96px;font-weight:800;color:var(--acc);text-shadow:0 4px 24px #000a;pointer-events:none}
+#count[hidden]{display:none}
+#hint{position:fixed;left:0;right:0;bottom:14px;text-align:center;color:var(--sub);font-size:14px;pointer-events:none;padding:0 16px}
+.card{position:fixed;inset:0;display:grid;place-items:center;background:#17100cb8;padding:16px}
+.card[hidden]{display:none}
+.card div{background:#2a1d15;border-radius:20px;padding:24px;max-width:340px;text-align:center;box-shadow:0 10px 40px #0008}
+.card h2{margin:0 0 8px;font-size:26px;line-height:1.2}
+.card p{margin:0 0 16px;color:var(--sub)}
+.big{font-size:40px;font-weight:700;color:var(--acc);margin:4px 0;font-variant-numeric:tabular-nums;line-height:1.2}
+button,.btn{font:inherit;font-weight:700;border:0;border-radius:999px;padding:12px 22px;min-height:44px;background:var(--acc);color:#fff;cursor:pointer;text-decoration:none;display:inline-block;margin:4px}
+button.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px currentColor}
+button:focus-visible,.btn:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+:root{--bg:#10151b;--ink:#fff4dd;--sub:#d1c6b7;--acc:#ff9b41}
+header{padding:12px max(18px,env(safe-area-inset-right)) 0 max(18px,env(safe-area-inset-left));text-shadow:0 1px 5px #000}
+h1{font-size:17px;letter-spacing:.06em}small{color:#ffb163;font-size:11px;margin-left:4px}
+#hud{font-size:12px}#hud b{font:700 28px/1 system-ui;color:#ffe2ad}
+#retry,#center,#debugToggle{top:38px;font-size:11px;padding:5px 10px;min-height:28px;background:#0d1219cc;border:1px solid #ffffff32}
+#center{left:101px}#debugToggle{left:196px}
+#debugToggle[aria-pressed=true]{background:#ffbc6b;color:#251901}
+#hint{font-size:12px;bottom:3px;margin:0;color:#ffe3b9;text-shadow:0 1px 4px black}
+.card{background:#090f19ab;overflow:auto;padding:10px}
+.card div{background:#17202c;border:1px solid #ffffff24;box-shadow:0 18px 60px #0008;padding:20px;max-width:410px}
+button,.btn{color:#24180b;background:linear-gradient(#ffbd66,#ff9237)}
+#start{place-items:center start;padding-left:max(4.5vw,env(safe-area-inset-left));background:linear-gradient(90deg,#090e16f7 0%,#090e16df 28%,#090e1600 60%)}
+#start div{padding:0;text-align:left;width:38vw;max-width:370px;background:none;box-shadow:none;border:none}
+#start h2{font-size:clamp(20px,3.45vw,35px);letter-spacing:-.04em;white-space:nowrap}
+#start h2:before{content:'30 秒チャレンジ';display:block;color:var(--acc);font-size:12px;letter-spacing:.15em;margin-bottom:10px}
+#start p{font-size:clamp(12px,1.65vw,16px);line-height:1.75;margin:12px 0 18px}
+#go{margin:0 12px 0 0;min-height:40px;padding:10px 18px;font-size:14px}
+#old{font-size:12px;color:#d5c6ad;text-underline-offset:4px;white-space:nowrap}
+body:has(#start:not([hidden])) :is(#hud,#hint){visibility:hidden}
+body:has(#start:not([hidden])) header{z-index:2;padding-left:4.5vw}
+#turn{z-index:10}
+@media(max-height:330px){#start p{margin:7px 0;line-height:1.45}#start h2:before{margin-bottom:4px}#start div{margin-top:20px}.card div{padding:12px}.card p{margin-bottom:6px}}
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<header><h1>中華鍋あおり <small>俯瞰版</small></h1><div id="hud"><b id="time">30.0</b><span id="toss">あおり 0回</span><br><span id="keep">鍋の中 100%</span><br><span id="cook">ちょうど 0%・焦げ 0%</span><br><span id="sensor">傾きセンサー: なし</span></div></header>
+<button id="retry" hidden>やり直す</button>
+<button id="center" hidden>鍋を中央へ</button>
+<button id="debugToggle" aria-pressed="false" hidden>デバッグ OFF</button>
+<div id="debug" hidden>
+  <div>下 ↓ <span id="meter"><span id="marker" style="left:50%"></span></span> ↑ 上　<span id="readout"></span></div>
+  <div id="values"></div>
+  <div id="axes"></div>
+  <div id="rates"></div>
+</div>
+<div id="count" hidden>3</div>
+<p id="hint">上下はそのまま、左ドラッグで前進、右で後退・上スワイプであおる</p>
+<section class="card" id="turn" hidden><div><h2>横向きにしてください</h2><p>中華鍋は横持ちで遊びます。画面を立てて横向きに切り替えてから、天井に向けてください。</p></div></section>
+<section class="card" id="start"><div>
+<h2>チャーハンをあおれ</h2>
+<p>横持ちで右端を握ります。<br>画面を天井に向けて3秒キープ。<br>左端を上げて鍋をあおろう。</p>
+<button id="go">火をつける</button><a id="old" href="../">従来版へ ↗</a>
+</div></section>
+<section class="card" id="done" hidden><div>
+<h2 id="title">パラパラ</h2>
+<div class="big" id="res">0回</div>
+<p id="detail"></p>
+<a class="btn" id="share" href="#" target="_blank" rel="noopener">Xでシェア</a>
+<button class="ghost" id="again">もう一度</button>
+</div></section>
+<script>
+{
+const W = 712, H = 360;
+const G = 0.17;                       // gravity in px per substep^2 (2 substeps per frame)
+const N = 230, r = 3.3, D = r * 2;
+// the wok at rest; it is drawn and collided in its own frame, then turned and slid by the pose below
+const wok = { cx: 330, cy: 88, R: 192, rimY: 180, lipY: 150 }; // rimY: the rim on the handle side; lipY: the far side curls up higher, like a real wok
+const TOSS_HEIGHT = 80; // Measure tosses from the bottom, independent of rim depth.
+const ARC0 = Math.asin((wok.rimY - wok.cy) / wok.R), ARC1 = Math.PI - Math.asin((wok.lipY - wok.cy) / wok.R);
+const rimAt = lx => lx < wok.cx ? wok.lipY : wok.rimY;
+const handleStart = { x: wok.cx + Math.sqrt(wok.R ** 2 - (wok.rimY - wok.cy) ** 2) - 10, y: wok.rimY - 4 };
+const handleEnd = { x: 580, y: handleStart.y - 10 };
+// The hand rotates the drawn handle and the physical wall about the same midpoint.
+const PIV = { x: (handleStart.x + handleEnd.x) / 2, y: (handleStart.y + handleEnd.y) / 2 };
+const TILT_MAX = 40 * Math.PI / 180, TILT_MIN = -TILT_MAX; // ±40 degrees
+const SLIDE_MAX = 140, SLIDE_GAIN = 1450;
+const SHIFT_MAX = 60;                 // px of vertical hand travel
+const LIFT_GAIN = 1000; // pixels per metre of vertical travel
+const STOVE_Y = H - 60;
+const UP_MAX = 6, SIDE_MAX = 2.5;      // px per substep: the fastest the rice can fly up and sideways
+const PAN_FRICTION = 0.15;             // Coulomb friction coefficient between rice and wok
+const STICKY = 0.45;                  // raw rice is sticky and clumps; it loosens up as it cooks, fully separate at this heat
+const TICK = 1 / 60;                  // physics runs at 60 steps a second on any screen (60, 90, 120 Hz)
+function limit(t, lim) { // follows the hand 1:1, and only eases off near the edge of the screen
+  const k = 0.8 * lim, m = Math.abs(t); if (m <= k) return t;
+  return Math.sign(t) * (k + (lim - k) * Math.tanh((m - k) / (lim - k)));
+}
+const STICK_R = D * 1.08;              // maximum range of grain cohesion
+// Include airborne grains above the viewport in collision checks.
+const GRID_PAD = 300;
+const CELL = STICK_R, GX = Math.ceil(W / CELL) + 1, GY = Math.ceil((H + 2 * GRID_PAD) / CELL) + 1;
+const $ = id => document.getElementById(id);
+function rot(x, y, a) { const c = Math.cos(a), s = Math.sin(a); return [x * c - y * s, x * s + y * c]; }
+function wrap(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
+// a: rotation around the handle, t: vertical travel, s: horizontal travel.
+function toWorld(px, py, a, s, t) { const [u, v] = rot(px - PIV.x, py - PIV.y, a); return [PIV.x + u + s, PIV.y + v + t]; }
+function toLocal(qx, qy, a, s, t) { const [u, v] = rot(qx - s - PIV.x, qy - t - PIV.y, -a); return [PIV.x + u, PIV.y + v]; }
+const pose = { a: 0, s: 0, t: 0 };
+// points on the wok's outline, to keep it on screen
+const OUTLINE = [];
+for (let i = 0; i <= 32; i++) {
+  const th = ARC0 + (ARC1 - ARC0) * i / 32;
+  OUTLINE.push([wok.cx + (wok.R + 4) * Math.cos(th), wok.cy + (wok.R + 4) * Math.sin(th)]);
+}
+OUTLINE.push([handleStart.x, handleStart.y], [handleEnd.x, handleEnd.y]);
+// Keep horizontal travel independent of tilt.
+const reach = Math.hypot(PIV.x - wok.cx, PIV.y - wok.cy) + wok.R + 10;
+const travel = {
+  sl: Math.max(-SLIDE_MAX, reach - PIV.x),
+  sr: Math.min(SLIDE_MAX, W - PIV.x - Math.hypot(handleEnd.x - PIV.x, handleEnd.y - PIV.y) - 10)
+};
+// Move the entire wok vertically only as far as needed to keep it in view.
+function verticalRoom(a) {
+  const c = Math.cos(a), sn = Math.sin(a);
+  let top = Infinity, bottom = -Infinity;
+  for (const [x, y] of OUTLINE) {
+    const py = PIV.y + (x - PIV.x) * sn + (y - PIV.y) * c;
+    top = Math.min(top, py);
+    bottom = Math.max(bottom, py);
+  }
+  const pad = 10;
+  const fit = y => Math.max(pad - top, Math.min(H - pad - bottom, y));
+  const offset = fit(0);
+  return { offset, min: fit(offset - SHIFT_MAX), max: fit(offset + SHIFT_MAX) };
+}
+
+// ---------- particles ----------
+const x = new Float32Array(N), y = new Float32Array(N), vx = new Float32Array(N), vy = new Float32Array(N);
+const lost = new Uint8Array(N), col = new Uint8Array(N), ang = new Float32Array(N), heat = new Float32Array(N);
+const COOKED = 0.3;
+const HEAT = 0.0006;                  // Heat per substep at the bottom of the wok
+let cooking = false;
+const head = new Int32Array(GX * GY), nxt = new Int32Array(N), stk = new Float32Array(N);
+const ROLL_RESISTANCE = 0.1;
+const x0 = new Float32Array(N), y0 = new Float32Array(N);
+// Damp residual speed in a compressed pile. Never add speed from overlap correction.
+function limitResidual(v, delta) {
+  const supported = v > 0 ? Math.max(0, Math.min(v, delta)) : Math.min(0, Math.max(v, delta));
+  return v + 0.25 * (supported - v);
+}
+const spin = new Float32Array(N); // angular speed in radians per substep
+const GRAIN_FRICTION = 0.06, CONTACT_PASSES = 3;
+function reset() {
+  pose.a = 0; pose.s = 0; pose.t = 0;
+  let k = 0;
+  for (let yy = wok.cy + wok.R - r - 2; k < N; yy -= D * 0.95)
+    for (let xx = r; xx < W && k < N; xx += D * 0.95) {
+      const dx = xx - wok.cx, dy = yy - wok.cy;
+      if (Math.hypot(dx, dy) < wok.R - r - 1 && yy > wok.rimY - 60) {
+        x[k] = xx + Math.random(); y[k] = yy; vx[k] = vy[k] = 0; spin[k] = 0; lost[k] = 0; ang[k] = Math.random() * 3; heat[k] = 0;
+        const q = Math.random(); col[k] = q < 0.72 ? 0 : q < 0.87 ? 1 : q < 0.94 ? 2 : 3; k++;
+      }
+    }
+}
+reset();
+
+// Integrate once, then propagate the moving wall's impulse through the pile.
+function step(a0, s0, t0, a1, s1, t1) {
+  const c1 = Math.cos(a1), sn1 = Math.sin(a1);
+  for (let i = 0; i < N; i++) {
+    stk[i] = Math.max(0, 1 - heat[i] / STICKY);
+    x0[i] = x[i]; y0[i] = y[i];
+    ang[i] += spin[i];
+    spin[i] *= 0.997;
+    vy[i] += G; vx[i] *= 0.997; vy[i] *= 0.997;
+    const sp = vx[i] * vx[i] + vy[i] * vy[i]; if (sp > 196) { const f = 14 / Math.sqrt(sp); vx[i] *= f; vy[i] *= f; }
+    if (!lost[i]) { // easy mode: a hard flick can't throw the rice out of reach
+      if (vy[i] < -UP_MAX) vy[i] = -UP_MAX;
+      if (vx[i] > SIDE_MAX) vx[i] = SIDE_MAX; else if (vx[i] < -SIDE_MAX) vx[i] = -SIDE_MAX;
+    }
+    x[i] += vx[i]; y[i] += vy[i];
+  }
+  for (let pass = 0; pass < CONTACT_PASSES; pass++) {
+    for (let i = 0; i < N; i++) {
+      if (lost[i]) continue;
+      const [lx, ly] = toLocal(x[i], y[i], a1, s1, t1);
+      const rim = rimAt(lx);
+      if (ly <= rim) continue;
+      const dx = lx - wok.cx, dy = ly - wok.cy, d = Math.hypot(dx, dy);
+      if (d <= wok.R - r) continue;
+      if (pass === 0 && d > wok.R - r * 0.5 &&
+          toLocal(x[i] - vx[i], y[i] - vy[i], a0, s0, t0)[1] <= rim) {
+        lost[i] = 1;
+        continue;
+      }
+      const nx = (dx * c1 - dy * sn1) / d, ny = (dx * sn1 + dy * c1) / d;
+      const depth = d - (wok.R - r);
+      x[i] -= depth * nx; y[i] -= depth * ny;
+      // Use the metal's velocity at the contact point, including handle rotation.
+      const sx = wok.cx + wok.R * dx / d, sy = wok.cy + wok.R * dy / d;
+      const [wx1, wy1] = toWorld(sx, sy, a1, s1, t1), [wx0, wy0] = toWorld(sx, sy, a0, s0, t0);
+      const rx = vx[i] - (wx1 - wx0), ry = vy[i] - (wy1 - wy0);
+      const vn = rx * nx + ry * ny;
+      // Cancel only closing motion. A receding pan cannot pull the rice back.
+      if (vn > 0) {
+        const slip = -rx * ny + ry * nx + r * spin[i];
+        const cap = PAN_FRICTION * vn;
+        // Unit-mass disks, I = r²/2. Tangential inverse mass is 3 per disk.
+        const friction = Math.max(-cap, Math.min(cap, slip / 3));
+        vx[i] += -vn * nx + friction * ny;
+        vy[i] += -vn * ny - friction * nx;
+        spin[i] -= 2 * friction / r;
+        const roll = 2 * ROLL_RESISTANCE * vn / r;
+        spin[i] -= Math.max(-roll, Math.min(roll, spin[i] - (a1 - a0)));
+      }
+      if (pass === 0 && cooking) {
+        const rate = heat[i] < COOKED ? HEAT * 1.5 : HEAT;
+        heat[i] = Math.min(1.3, heat[i] + rate * (0.3 + 0.7 * Math.max(0, dy / d)));
+      }
+    }
+    solveGrains(pass === 0);
+  }
+  // floor and walls for spilled rice
+  for (let i = 0; i < N; i++) {
+    if (!lost[i]) {
+      const dx = x[i] - x0[i], dy = y[i] - y0[i];
+      if (dx * dx + dy * dy < G * G) {
+        vx[i] = limitResidual(vx[i], dx);
+        vy[i] = limitResidual(vy[i], dy);
+        spin[i] *= 0.75;
+      }
+    }
+    if (x[i] < r) { x[i] = r; vx[i] = 0; } else if (x[i] > W - r) { x[i] = W - r; vx[i] = 0; }
+    if (lost[i] && y[i] > H - 16) { y[i] = H - 16; vy[i] = 0; vx[i] *= 0.8; }
+    if (y[i] < -GRID_PAD) { y[i] = -GRID_PAD; vy[i] = 0; }
+  }
+}
+
+function solveGrains(applyCohesion) {
+  head.fill(-1);
+  for (let i = 0; i < N; i++) {
+    const cx = Math.min(GX - 1, Math.max(0, (x[i] / CELL) | 0)), cy = Math.min(GY - 1, Math.max(0, ((y[i] + GRID_PAD) / CELL) | 0));
+    const c = cx + cy * GX; nxt[i] = head[c]; head[c] = i;
+  }
+  for (let i = 0; i < N; i++) {
+    const cx = (x[i] / CELL) | 0, cy = ((y[i] + GRID_PAD) / CELL) | 0;
+    for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+      const X = cx + ox, Y = cy + oy; if (X < 0 || Y < 0 || X >= GX || Y >= GY) continue;
+      for (let j = head[X + Y * GX]; j >= 0; j = nxt[j]) if (j > i) {
+        const dx = x[j] - x[i], dy = y[j] - y[i], d2 = dx * dx + dy * dy;
+        if (d2 < D * D && d2 > 1e-6) {
+          const d = Math.sqrt(d2), p = (D - d) * 0.5, nx = dx / d, ny = dy / d;
+          x[i] -= nx * p; y[i] -= ny * p; x[j] += nx * p; y[j] += ny * p;
+          const rv = (vx[j] - vx[i]) * nx + (vy[j] - vy[i]) * ny;
+          if (rv < 0) {
+            // Equal masses: dissipate normal impact but allow layers to shear.
+            const impulse = -0.5 * rv;
+            const slip = (vy[j] - vy[i]) * nx - (vx[j] - vx[i]) * ny - r * (spin[i] + spin[j]);
+            const cap = GRAIN_FRICTION * impulse;
+            const friction = Math.max(-cap, Math.min(cap, slip / 6));
+            const ix = nx * impulse + ny * friction, iy = ny * impulse - nx * friction;
+            vx[i] -= ix; vy[i] -= iy; vx[j] += ix; vy[j] += iy;
+            spin[i] += 2 * friction / r; spin[j] += 2 * friction / r;
+            const roll = 2 * ROLL_RESISTANCE * impulse / r;
+            const torque = Math.max(-roll, Math.min(roll, (spin[i] - spin[j]) * 0.5));
+            spin[i] -= torque; spin[j] += torque;
+          }
+        }
+        const st = Math.min(stk[i], stk[j]);
+        if (applyCohesion && st > 0 && d2 < STICK_R * STICK_R && d2 > D * D) {
+          const d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
+          // Weak cohesion breaks when separating rapidly. No tangential glue.
+          const opening = (vx[j] - vx[i]) * nx + (vy[j] - vy[i]) * ny;
+          if (opening > 0 && opening < 0.35) {
+            const pull = Math.min(0.5 * opening, 0.04 * st * (STICK_R - d));
+            vx[i] += nx * pull; vy[i] += ny * pull; vx[j] -= nx * pull; vy[j] -= ny * pull;
+          }
+        }
+      }
+    }
+  }
+}
+
+// ---------- input ----------
+let sensor = null, lastT = 0, lastOrientation = null;
+const flat = { zero: null, sign: 1, gravity: 9.81, ready: false };
+// Integrate independently so a stop on one axis does not reset the other.
+const START_A = 0.20, RUN_A = 0.12;
+function travelAxis(max, gain) {
+  return { max, gain, pos: 0, v: 0, quiet: 0, elapsed: 0, endPos: 0, endT: 0 };
+}
+const vertical = travelAxis(SHIFT_MAX, LIFT_GAIN);
+const horizontal = travelAxis(SLIDE_MAX, SLIDE_GAIN);
+function stopTravel(axis) {
+  axis.v = axis.quiet = axis.elapsed = 0;
+}
+function resetTravel() {
+  stopTravel(vertical); stopTravel(horizontal);
+  vertical.pos = horizontal.pos = 0;
+  lastMove = -Infinity;
+}
+function clipTravel(axis, position) {
+  const travel = axis.max * 1.3;
+  return Math.max(-travel, Math.min(travel, position));
+}
+function updateTravel(axis, a, dt) {
+  if (dt <= 0) return;
+  const moving = Math.abs(a) > (axis.elapsed ? RUN_A : START_A);
+  if (!moving && !axis.elapsed) return;
+  axis.quiet = moving ? 0 : axis.quiet + dt;
+  if (axis.quiet >= 0.10) {
+    // At rest the final velocity is zero. Remove the displacement caused
+    // by a small constant acceleration error over the measured stroke.
+    const correction = 0.5 * axis.v * axis.endT * axis.gain;
+    axis.pos = clipTravel(axis, axis.endPos - Math.max(-10, Math.min(10, correction)));
+    stopTravel(axis);
+    return;
+  }
+  // Do not integrate a persistent tilt error indefinitely.
+  if (axis.elapsed > 0.85) {
+    // A bias can outlast a stroke. Let an opposite impulse start the return.
+    if (a * axis.pos >= 0) { axis.v = 0; return; }
+    stopTravel(axis);
+  }
+  axis.elapsed += dt;
+  const v = axis.v;
+  const accel = moving ? Math.max(-18, Math.min(18, a)) : 0;
+  axis.v = Math.max(-1.6, Math.min(1.6, v + accel * dt));
+  if (v * accel < 0 && (v * axis.v <= 0 || Math.abs(axis.v) < 0.012)) {
+    if (Math.abs(axis.v) < 0.012) axis.v = 0;
+    // Consecutive strokes can reverse without a stationary interval.
+    if (axis.elapsed > 0.4) axis.elapsed = dt;
+  }
+  axis.pos = clipTravel(axis, axis.pos + (v + axis.v) * 0.5 * dt * axis.gain);
+  if (moving) {
+    axis.endPos = axis.pos;
+    axis.endT = axis.elapsed;
+  }
+}
+// Integrate around the short edge of the landscape screen.
+// Amplify short wrist flicks. The geometric limit still protects the rim.
+const GYRO_GAIN = 1.35;
+const gyro = { onset: 0, direction: 0, stamp: null, validAt: -Infinity, turn: 0, bias: 0, samples: 0, quiet: 0 };
+function gyroTarget(turn, w, dt) {
+  // Lead only the start of a fast swing. Fade before the hand stops.
+  const direction = Math.abs(w) >= 0.45 ? Math.sign(w) : 0;
+  if (!direction || gyro.direction !== direction) gyro.onset = 0;
+  gyro.direction = direction;
+  const lead = direction ? 0.007 * Math.max(0, 1 - gyro.onset / 0.055) : 0;
+  gyro.onset += dt;
+  return GYRO_GAIN * turn - Math.max(-0.035, Math.min(0.035, w * lead));
+}
+function integrateGyro(degPerSec, dt) {
+  if (!Number.isFinite(degPerSec)) { gyro.quiet = 0; return 0; }
+  if (counting) {
+    gyro.turn = 0;
+    if (Math.abs(degPerSec) < 2) {
+      gyro.samples++;
+      gyro.bias += (degPerSec - gyro.bias) / gyro.samples;
+    }
+    return 0;
+  }
+  const rate = degPerSec - gyro.bias; // degrees per second
+  gyro.quiet = Math.abs(rate) < 0.35 ? gyro.quiet + dt : 0;
+  if (gyro.quiet > 0.5) gyro.bias += rate * dt * 0.5;
+  const w = Math.abs(rate) < 0.15 ? 0 : rate * Math.PI / 180;
+  if (playing) gyro.turn = wrap(gyro.turn - w * dt);
+  return w;
+}
+function resetMotion() {
+  gyro.turn = gyro.bias = gyro.samples = gyro.quiet = 0;
+  stopTravel(vertical); stopTravel(horizontal);
+  sensor = null; flat.zero = null; flat.ready = false; flat.gravity = 9.81;
+  gyro.direction = gyro.onset = 0;
+  gyro.stamp = null; gyro.validAt = -Infinity; lastT = 0;
+}
+addEventListener('devicemotion', e => {
+  const g = e.accelerationIncludingGravity || {}, rr = e.rotationRate || {};
+  const orientation = screen.orientation?.angle ?? window.orientation ?? 90;
+  const now = performance.now();
+  if (orientation !== lastOrientation || (lastT && now - lastT > 500)) {
+    lastOrientation = orientation; resetMotion();
+  }
+  lastT = now;
+  const stamp = Number.isFinite(e.timeStamp) ? e.timeStamp : now;
+  const elapsed = gyro.stamp === null ? 0 : (stamp - gyro.stamp) / 1000;
+  gyro.stamp = stamp;
+  const dt = elapsed > 0 && elapsed <= 0.1 ? elapsed : 0;
+  // Screen right and screen up, expressed in the device's natural orientation.
+  const oa = orientation * Math.PI / 180;
+  const c = Math.round(Math.cos(oa)), s = Math.round(Math.sin(oa));
+  const axis = s ? 0 : 1;
+  const reading = s ? rr.alpha : rr.beta;
+  const gyroOK = Number.isFinite(reading);
+  const w = integrateGyro(gyroOK ? -(s || c) * reading : null, dt);
+  if (gyroOK) gyro.validAt = now;
+  const hasGyro = now - gyro.validAt < 120;
+  const magnitude = Math.hypot(g.x ?? NaN, g.y ?? NaN, g.z ?? NaN);
+  const valid = Number.isFinite(magnitude) && magnitude > 2;
+  let hx = 0, hy = 0;
+  if (valid) {
+    if (!flat.ready && Math.abs(g.z) > 7) {
+      flat.sign = Math.sign(g.z);
+      flat.ready = true;
+    }
+    // A face-up phone has positive normalized Z. Lifting the left edge makes
+    // the component of the up vector along screen right negative.
+    const right = flat.sign * (c * g.x - s * g.y);
+    const normal = flat.sign * g.z;
+    const angle = Math.atan2(-right, normal);
+    if (flat.ready && flat.zero === null) flat.zero = angle;
+    if (counting && flat.ready && Math.abs(normal) > 7) {
+      flat.zero += wrap(angle - flat.zero) * 0.12;
+      flat.gravity += (magnitude - flat.gravity) * 0.08;
+    }
+    const calm = Math.abs(magnitude - flat.gravity) < 0.4 && Math.abs(w) < 0.24;
+    if (playing && flat.ready && (!hasGyro || calm)) {
+      const weight = 1 - Math.exp(-dt / (hasGyro ? 0.75 : 0.045));
+      gyro.turn += wrap(angle - flat.zero - gyro.turn) * weight;
+    }
+    // Project onto room-horizontal and vertical axes before subtracting gravity.
+    // During flicks, attenuate the acceleration of the phone about the hand.
+    const tilt = (flat.zero ?? 0) + gyro.turn;
+    const steady = 1 / (1 + (Math.max(Math.abs(w), sensor?.spin || 0) / 1.2) ** 2);
+    const a = e.acceleration;
+    const linear = a && [a.x,a.y,a.z].every(Number.isFinite);
+    const u = linear ? flat.sign * (c * a.x - s * a.y) : right;
+    const v = linear ? flat.sign * a.z : normal;
+    hx = (u * Math.cos(tilt) + v * Math.sin(tilt)) * steady ** 2;
+    hy = (u * Math.sin(tilt) - v * Math.cos(tilt) + (linear ? 0 : flat.gravity)) * steady ** 2;
+  }
+  const turn = gyro.turn, spin = Math.abs(w);
+  if (playing && valid && flat.ready && dt > 0 && dt <= 0.08) {
+    if (hasGyro || Number.isFinite(e.acceleration?.x)) {
+      updateTravel(horizontal, hx, dt); updateTravel(vertical, hy, dt);
+    }
+    if (Math.max(Math.abs(vertical.v), Math.abs(horizontal.v)) > 0.025) {
+      lastMove = now;
+      lastDirection = Math.abs(vertical.v) > Math.abs(horizontal.v)
+        ? (vertical.v < 0 ? '上昇 ↑' : '下降 ↓') : (horizontal.v < 0 ? '← 前進' : '後退 →');
+    }
+  } else { stopTravel(vertical); stopTravel(horizontal); }
+  const ahead = gyroTarget(turn, w, dt);
+  sensor = { a: limit(ahead, TILT_MAX), turn, spin, hx, hy, w, hasGyro, axis,
+    tilt: valid && flat.ready, rates: [rr.alpha, rr.beta, rr.gamma], xyz: [g.x, g.y, g.z], t: now };
+  const mode = hasGyro ? 'ジャイロ' : sensor.tilt ? '傾き' : 'タッチ';
+  if ($('sensor').dataset.on !== mode) {
+    $('sensor').dataset.on = mode;
+    $('sensor').textContent = mode;
+    $('hint').textContent = mode === 'タッチ' ? '上にスワイプしてあおる' : '画面を天井に向けて、左端を持ち上げる';
+  }
+});
+let debugOn = false, debugTime = -Infinity, lastMove = -Infinity, lastDirection = '';
+function showDebug() {
+  $('debug').hidden = !debugOn || !(counting || playing);
+  $('hint').hidden = !$('debug').hidden;
+  $('debugToggle').textContent = debugOn ? 'デバッグ ON' : 'デバッグ OFF';
+  $('debugToggle').setAttribute('aria-pressed', String(debugOn));
+  debugTime = -Infinity;
+}
+$('debugToggle').addEventListener('click', () => { debugOn = !debugOn; showDebug(); });
+function updateDebug(now) {
+  if ($('debug').hidden || now - debugTime < 65) return;
+  debugTime = now;
+  const signed = (v, n = 1) => Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(n) : '―';
+  const fresh = sensor && now - sensor.t < 100;
+  const state = counting ? '準備中' : drag ? 'ドラッグ' : !fresh ? 'タッチ' :
+    Math.max(Math.abs(vertical.v), Math.abs(horizontal.v)) > 0.025 ? lastDirection : sensor.spin > 0.65 ? '鍋振り' :
+    now - lastMove < 700 ? '直前 ' + lastDirection : '停止';
+  $('marker').style.left = (50 - 50 * (pose.t - verticalRoom(pose.a).offset) / SHIFT_MAX) + '%';
+  $('readout').textContent = state + '　前後 ' + signed(Math.round(pose.s), 0) + ' px　高さ ' + signed(Math.round(-pose.t), 0) + ' px';
+  if (!fresh) {
+    $('values').textContent = sensor ? 'センサー更新待ち' : 'センサー未受信・タッチ操作可';
+    $('rates').textContent = '';
+    $('axes').textContent = 'スマホを横に持ち、画面を天井に向けてください';
+    return;
+  }
+  $('values').textContent = '鍋への加速度　前後 ' + signed(sensor.hx,2) + '　上下 ' + signed(-sensor.hy,2) + ' m/s²';
+  const labels = ['α', 'β', 'γ'];
+  const used = sensor.axis;
+  $('rates').textContent = '角速度 ' + sensor.rates.map((v,i) => labels[i] + ' ' + signed(v,0)).join('　') +
+    ' °/s　使用軸 ' + (sensor.hasGyro ? labels[used] : 'なし');
+  $('axes').textContent = '重力込み XYZ ' + sensor.xyz.map(v => signed(v)).join(' / ') +
+    ' m/s²　手首 ' + signed(sensor.turn * 180 / Math.PI) + '°' +
+    ' → 鍋 ' + signed(pose.a * 180 / Math.PI) + '°' + '　回転 ' +
+    (sensor.hasGyro ? signed(sensor.w * 180 / Math.PI,0) + '°/s' : 'なし');
+}
+// touch fallback: swipe up to flick the wok, drag in either direction to move it
+let anim = [], drag = null, dragSlide = 0, dragLift = 0;
+function toss(s = 1) {
+  anim = [];
+  const top = Math.min(TILT_MAX, 0.3 * s);
+  for (let i = 1; i <= 7; i++) anim.push(top * i / 7);       // flick up
+  for (let i = 1; i <= 30; i++) anim.push(top * (0.5 + 0.5 * Math.cos(Math.PI * i / 30))); // ease back down
+}
+addEventListener('pointerdown', e => {
+  if (!playing || e.target?.closest?.('button, a')) return;
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), tossed: false };
+});
+addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id || drag.tossed) return;
+  const dx = (e.clientX - drag.x) / (sc || 1);
+  dragSlide = Math.max(-SLIDE_MAX, Math.min(SLIDE_MAX, dx));
+  const dy = (e.clientY - drag.y) / (sc || 1);
+  if (dy < -30 && -dy > Math.abs(dx) && performance.now()-drag.t < 180) {
+    drag.tossed = true; dragSlide = dragLift = 0; toss();
+  } else dragLift = Math.max(-SHIFT_MAX, Math.min(SHIFT_MAX, dy));
+});
+function endDrag(e) { if (drag && e.pointerId === drag.id) { drag = null; dragSlide = dragLift = 0; } }
+addEventListener('pointerup', endDrag);
+addEventListener('pointercancel', endDrag);
+addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'ArrowUp') { toss(); e.preventDefault(); } });
+async function askMotion() { try { if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) await DeviceMotionEvent.requestPermission(); } catch (_) {} }
+
+// ---------- game ----------
+let playing = false, counting = false, tCount = 0, tEnd = 0, tosses = 0, air = false, flame = 0;
+function start() {
+  resetMotion(); resetTravel(); drag = null; dragSlide = dragLift = 0;
+  reset(); for (let i = 0; i < 240; i++) step(0, 0, 0, 0, 0, 0);
+  tosses = 0; air = false; playing = false; cooking = false; counting = true; tCount = performance.now() + 3000;
+  $('start').hidden = true; $('done').hidden = true; $('debugToggle').hidden = $('center').hidden = $('retry').hidden = false; showDebug(); $('count').hidden = false; $('count').textContent = '3';
+  $('time').textContent = '30.0';
+}
+$('center').textContent = '基準リセット';
+$('center').addEventListener('click', () => {
+  resetMotion(); resetTravel(); anim = [];
+});
+$('retry').addEventListener('click', e => { e.stopPropagation(); start(); });
+$('go').addEventListener('click', async () => {
+  await askMotion();
+  try { await document.documentElement.requestFullscreen(); await screen.orientation.lock('landscape'); } catch (_) {}
+  start();
+});
+$('again').addEventListener('click', start);
+function kept() { let c = 0; for (let i = 0; i < N; i++) c += lost[i] ? 0 : 1; return c / N; }
+function doneness() { // share of the rice still in the pan that is raw, just right, burnt
+  let n = 0, raw = 0, good = 0, burnt = 0;
+  for (let i = 0; i < N; i++) if (!lost[i]) { n++; if (heat[i] < COOKED) raw++; else if (heat[i] <= 0.8) good++; else burnt++; }
+  n = n || 1; return { raw: Math.round(raw / n * 100), good: Math.round(good / n * 100), burnt: Math.round(burnt / n * 100) };
+}
+function finish() {
+  playing = false; cooking = false; $('debugToggle').hidden = $('center').hidden = $('retry').hidden = true; showDebug();
+  const k = Math.round(kept() * 100), d = doneness();
+  const t = k < 60 ? '床がチャーハン' : d.burnt >= 30 ? '真っ黒チャーハン' : d.raw >= 50 ? '生焼けチャーハン' : d.good >= 70 && tosses >= 20 ? '中華の鉄人' : d.good >= 50 ? 'パラパラ' : 'まだら焼き';
+  $('title').textContent = t; $('res').textContent = 'ちょうど良い ' + d.good + '%';
+  $('detail').textContent = `${tosses}回あおった。焦げ ${d.burnt}%・生焼け ${d.raw}%・鍋に残ったご飯 ${k}%`;
+  $('share').href = 'https://x.com/intent/post?text=' + encodeURIComponent(`中華鍋を${tosses}回あおって、ちょうど良い焼き加減のご飯${d.good}%（焦げ${d.burnt}%）。称号「${t}」`);
+  $('done').hidden = false;
+}
+
+// ---------- drawing ----------
+const cv = $('stage'), ctx = cv.getContext('2d');
+let dpr = 1, cw = 0, ch = 0, sc = 1, ox = 0, oy = 0;
+function resize() {
+  dpr = Math.min(2, devicePixelRatio || 1); cw = innerWidth; ch = innerHeight; cv.width = cw * dpr; cv.height = ch * dpr;
+  sc = Math.min(cw / W, ch / H); ox = (cw - W * sc) / 2; oy = (ch - H * sc) / 2;
+  $('turn').hidden = !(ch > cw && matchMedia('(pointer: coarse)').matches);
+}
+addEventListener('resize', resize); resize();
+const COLS = ['#fff3d6', '#ffcf3a', '#4cbb4f', '#d9472b'];
+const LV = 8; // doneness levels drawn per ingredient: raw -> golden -> burnt
+function hex(c) { return [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); }
+function mix(a, b, t) { return a.map((v, i) => Math.round(v + (b[i] - v) * t)); }
+const PAL = COLS.map((c, ci) => Array.from({ length: LV }, (_, l) => {
+  const h = l / (LV - 1) * 1.2, base = hex(c), gold = ci === 0 ? hex('#e9b35c') : mix(base, hex('#c98a3a'), 0.4), coal = hex('#2e1a10');
+  const rgb = h < 0.55 ? mix(base, gold, h / 0.55) : mix(gold, coal, Math.min(1, (h - 0.55) / 0.55));
+  return `rgb(${rgb.join(',')})`;
+}));
+// Orthographic camera elevated 36 degrees above the original simulation plane.
+const depthScale = Math.sin(Math.PI / 5), verticalScale = Math.cos(Math.PI / 5);
+const tau = 2 * Math.PI;
+const projectY = (py, depth = 0) => 164 + (py - 172) * verticalScale + depth * depthScale;
+const lipAngle = (ARC0 + ARC1 - Math.PI) / 2;
+const lipRadius = wok.R * Math.sin((ARC1 - ARC0) / 2);
+const lipOffset = wok.R * Math.cos((ARC1 - ARC0) / 2);
+// The simulation stays in cross-section. Each grain keeps the same visual
+// depth through a toss, and the curved base lifts grains near the front/back.
+const grains = Array.from({length:N}, (_,i) => ({
+  i, z: 83 * (2 * ((i * 0.61803398875) % 1) - 1)
+})).sort((a,b) => a.z - b.z);
+function gradient(x0,y0,x1,y1,colors) {
+  const g = ctx.createLinearGradient(x0,y0,x1,y1);
+  colors.forEach((color,i) => g.addColorStop(i/(colors.length-1),color));
+  return g;
+}
+function oval(x,y,w,h,color) {
+  ctx.beginPath(); ctx.ellipse(x,y,w,h,0,0,tau); ctx.fillStyle=color; ctx.fill();
+}
+function line(x1,y1,x2,y2,width,color) {
+  ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2);
+  ctx.lineWidth=width; ctx.strokeStyle=color; ctx.stroke();
+}
+function burner() {
+  const cx=wok.cx, cy=265;
+  oval(cx,cy+10,156,73,'#080c12');
+  oval(cx,cy,153,70,'#414956');
+  oval(cx,cy,150,68,'#111722');
+  oval(cx,cy,124,58,'#313b4a');
+  oval(cx,cy,118,55,'#0e1522');
+  const time=performance.now()/1000;
+  for(let j=0;j<46;j++) {
+    const a=tau*j/46, x=cx+108*Math.cos(a), y=cy+49*Math.sin(a);
+    const h=15+flame*19+5*Math.sin(time*12+j*5);
+    ctx.beginPath();ctx.moveTo(x-5,y);ctx.quadraticCurveTo(x-8,y-6,x+4,y-h);
+    ctx.quadraticCurveTo(x+8,y-5,x+5,y);ctx.fillStyle='#358fff';ctx.fill();
+    oval(x,y-3,3,5,'#89edff');
+  }
+  for(const dx of [-1,1])for(const dy of [-1,1]) {
+    line(cx+dx*88,cy+dy*36,cx+dx*143,cy+dy*64,15,'#0c1017');
+    line(cx+dx*88,cy+dy*36-5,cx+dx*143,cy+dy*64-5,9,'#343b46');
+  }
+}
+function drawHandle() {
+  const {a,s,t}=pose;
+  const [x0,y0]=toWorld(handleStart.x,handleStart.y,a,s,t);
+  const [x1,y1]=toWorld(handleEnd.x,handleEnd.y,a,s,t);
+  const dy=projectY(y1)-projectY(y0), dx=x1-x0, length=Math.hypot(dx,dy);
+  ctx.save();ctx.translate(x0,projectY(y0));ctx.rotate(Math.atan2(dy,dx));
+  line(0,1,length,1,25,'#141419');
+  line(0,0,length-12,0,20,gradient(0,-10,0,10,['#434b52','#fcf7d8','#6b7380','#292d36']));
+  line(29,0,length,0,23,gradient(0,-11,0,11,['#693516','#e59c55','#b86833','#60331e','#38221b']));
+  for(let j=0;j<5;j++)line(32,j*3-7,length-5,j*3-6,0.8,'#54291066');
+  ctx.lineCap='butt';
+  ctx.fillStyle=gradient(0,-12,0,12,['#494c50','#f6dba9','#797575','#29282d']);ctx.fillRect(16,-12,11,24);
+  oval(length-1,0,4,4,'#fac987');oval(length-1,0,3,3,'#30201a');ctx.restore();
+}
+function draw() {
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.fillStyle=gradient(0,0,0,ch,['#101722','#273343','#141c28']);ctx.fillRect(0,0,cw,ch);
+  ctx.setTransform(dpr*sc,0,0,dpr*sc,dpr*ox,dpr*oy);
+  ctx.lineCap='round';
+  for(let i=-12;i<=12;i++) {
+    line(-900,170+i*55,1500,170+i*55,1,'#ffffff08');
+    line(355+i*112,0,355+i*144,360,1,'#ffffff08');
+  }
+  const preview=!$('start').hidden;
+  ctx.save();
+  if(preview){ctx.translate(185,34);ctx.scale(0.85,0.85);}
+  burner();
+  const {a,s,t}=pose, angle=a+lipAngle;
+  const [cx,cy]=toWorld(wok.cx,wok.cy,a,s,t);
+  const sn=Math.sin(angle), cs=Math.cos(angle);
+  // Each circular section of the spherical bowl projects to a sheared ellipse.
+  function ring(offset,radius) {
+    const path=new Path2D();
+    const px=cx-sn*offset, py=projectY(cy+cs*offset);
+    for(let j=0;j<=80;j++) {
+      const q=j*tau/80, u=radius*Math.cos(q);
+      path.lineTo(px+cs*u,py+verticalScale*sn*u+depthScale*radius*Math.sin(q));
+    }
+    path.closePath();return path;
+  }
+  const mx=cx-sn*lipOffset, my=projectY(cy+cs*lipOffset);
+  // Fit the projected back lip and bowl without changing the contact solver.
+  const amplitude = Math.hypot(verticalScale*sn, depthScale);
+  const top = my - amplitude*lipRadius - 9;
+  const lowOffset = Math.max(lipOffset, (wok.R+5)*verticalScale*cs);
+  const bottom = projectY(cy+cs*lowOffset) + amplitude*Math.sqrt((wok.R+5)**2-lowOffset**2);
+  const correction = Math.max(8-top, Math.min(0,H-12-bottom));
+  ctx.translate(0,correction);
+  drawHandle();
+  const metal=gradient(mx-182,my,mx+182,my,['#1b2027','#56616e','#272f39','#0c1016','#424750']);
+  ctx.fillStyle=metal;
+  for(let j=0;j<=24;j++) {
+    const off=lipOffset+(wok.R-lipOffset)*j/24;
+    ctx.fill(ring(off,Math.sqrt((wok.R+5)**2-off**2)));
+  }
+  const rim=ring(lipOffset,lipRadius);
+  const steel=gradient(mx-155,my-66,mx+155,my+66,['#777f87','#f3e2c8','#868d9b','#f7eddd','#5d697b']);
+  ctx.strokeStyle='#10151e';ctx.lineWidth=12;ctx.stroke(rim);
+  ctx.strokeStyle=steel;ctx.lineWidth=8;ctx.stroke(rim);
+  const inner=ctx.createRadialGradient(mx+15,my+36,5,mx,my,lipRadius);
+  inner.addColorStop(0,'#525257');inner.addColorStop(.42,'#383d47');inner.addColorStop(.8,'#242c37');inner.addColorStop(1,'#10151e');
+  ctx.fillStyle=inner;ctx.fill(rim);
+  ctx.save();ctx.clip(rim);
+  for(let k=0;k<7;k++){
+    ctx.strokeStyle='#e0f1ff0c';ctx.lineWidth=1;
+    ctx.stroke(ring(lipOffset+5*k,lipRadius-5-7*k));
+  }
+  const [bx,by]=toWorld(wok.cx,wok.cy+wok.R-8,a,s,t);
+  ctx.translate(bx,projectY(by));ctx.rotate(angle);
+  oval(0,-7,105,35,'#130e0b4d');ctx.restore();
+  // Clip seated grains against the front lip. Airborne grains cross the rim.
+  for(const grain of grains) {
+    const i=grain.i;
+    const [u,v]=toLocal(x[i],y[i],a,s,t);
+    const spread=Math.sqrt(Math.max(0,1-((u-wok.cx)/lipRadius)**2));
+    const z=lost[i]?0:grain.z*spread;
+    const rise=z*z/(2*wok.R);
+    grain.px=x[i]+sn*rise;
+    grain.py=projectY(y[i]-cs*rise,z);
+    grain.air=lost[i] || v < wok.lipY+(u-wok.cx+lipRadius)*Math.tan(lipAngle);
+  }
+  for(const air of [false,true]){
+    ctx.save();if(!air)ctx.clip(rim);
+    for(const {i,px,py,air:flying} of grains) {
+      if(air!==flying)continue;
+      const c=col[i], l=Math.min(LV-1,Math.round(heat[i]/1.2*(LV-1)));
+      ctx.save();ctx.translate(px,py);ctx.rotate(ang[i]+a*0.3);
+      if(c===0){
+        oval(0,1,5.8,3.5,'#45271699');oval(0,0,5.5,3.1,PAL[c][l]);
+        oval(-1,-1,3,0.85,'#fff9d866');
+      } else {
+        ctx.fillStyle='#291f1c99';ctx.fillRect(-4,-3,9,9);
+        ctx.fillStyle=PAL[c][l];ctx.fillRect(-4,-4,9,8);
+        ctx.fillStyle='#fff5cb70';ctx.fillRect(-4,-4,8,1.6);
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+let shift = 0, lift = 0;
+let lastF = 0, acc = 0;
+function frame(now) {
+  acc += lastF ? Math.min(0.1, (now - lastF) / 1000) : TICK; lastF = now;
+  while (acc >= TICK - 1e-6) { tick(now); acc -= TICK; }
+  draw();
+  requestAnimationFrame(frame);
+}
+function tick(now) {
+  // where the hand puts the wok this step
+  let ta = 0;
+  const live = sensor && now - sensor.t < 500;
+  if (!live && $('sensor').dataset.on !== '0') {
+    $('sensor').dataset.on = '0'; $('sensor').textContent = 'タッチ操作';
+    $('hint').textContent = '上下はそのまま、左ドラッグで前進、右で後退・上スワイプであおる';
+  }
+  if (live && (sensor.hasGyro || sensor.tilt) && !anim.length) {
+    ta = sensor.a;
+  } else if (anim.length) ta = anim.shift();
+  if (counting) { ta = shift = lift = 0; anim = []; }
+  else {
+    const side = Math.max(travel.sl, Math.min(travel.sr, horizontal.pos + dragSlide));
+    const room = verticalRoom(ta);
+    const target = Math.max(room.min, Math.min(room.max, room.offset + vertical.pos + dragLift));
+    const follow = 1 - Math.exp(-TICK / 0.025);
+    shift += (side - shift) * follow;
+    lift = Math.max(room.min, Math.min(room.max, lift + (target - lift) * follow));
+  }
+  const a0 = pose.a, s0 = pose.s, t0 = pose.t, a1 = ta, s1 = shift, t1 = lift;
+  const dyn = Math.min(1, Math.abs(a1 - a0) * 8 + Math.hypot(s1 - s0, t1 - t0) / 6);
+  flame += (dyn - flame) * 0.1;
+  if (!counting) {
+    const am = (a0 + a1) / 2, sm = (s0 + s1) / 2, tm = (t0 + t1) / 2;
+    step(a0, s0, t0, am, sm, tm); step(am, sm, tm, a1, s1, t1);
+  }
+  pose.a = a1; pose.s = s1; pose.t = t1;
+  updateDebug(now);
+  let up = 0, inside = 0;
+  for (let i = 0; i < N; i++) if (!lost[i]) { inside++; if (toLocal(x[i], y[i], pose.a, pose.s, pose.t)[1] < wok.cy + wok.R - TOSS_HEIGHT) up++; }
+  if (!air && up > inside * 0.2) { air = true; if (playing) tosses++; }
+  if (air && up < inside * 0.05) air = false;
+  if (counting) {
+    const c = Math.ceil((tCount - now) / 1000);
+    if (c > 0) $('count').textContent = c;
+    else { counting = false; playing = true; cooking = true; tEnd = now + 30000; $('count').textContent = 'あおれ！'; setTimeout(() => { if (!counting) $('count').hidden = true; }, 700); }
+  }
+  if (playing) {
+    const left = Math.max(0, (tEnd - now) / 1000), d = doneness();
+    $('time').textContent = left.toFixed(1); $('toss').textContent = 'あおり ' + tosses + '回'; $('keep').textContent = '鍋の中 ' + Math.round(kept() * 100) + '%';
+    $('cook').textContent = `ちょうど ${d.good}%・焦げ ${d.burnt}%`;
+    if (left <= 0) finish();
+  }
+}
+requestAnimationFrame(frame);
+window.__wok = { toss, start, pose, stats: () => ({ tosses, kept: +kept().toFixed(2), ...doneness() }) };
+}
+</script>
+</body>
+</html>

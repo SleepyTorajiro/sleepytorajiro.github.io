@@ -140,7 +140,7 @@ const lost = new Uint8Array(N), col = new Uint8Array(N), ang = new Float32Array(
 const COOKED = 0.3;
 const HEAT = 0.000765;                 // Direct contact at the bottom of the wok
 const HEAT_RANGE = D * 2;             // Gap from the metal to the grain surface
-const INDIRECT_HEAT = 0.35;            // Fraction just off the surface, fading to zero
+const INDIRECT_HEAT = 0.60;            // Fraction just off the surface, fading to zero
 let cooking = false;
 const head = new Int32Array(GX * GY), nxt = new Int32Array(N), stk = new Float32Array(N);
 const ROLL_RESISTANCE = 0.1;

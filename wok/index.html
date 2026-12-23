@@ -15,9 +15,16 @@ header{position:fixed;top:0;left:0;right:0;padding:12px 16px;display:flex;justif
 h1{margin:0;font-size:20px;line-height:1.2}
 #hud{text-align:right;font-variant-numeric:tabular-nums;color:var(--sub);font-size:14px}
 #hud b{display:block;font-size:26px;color:var(--ink);line-height:1.1}
-#retry,#center{position:fixed;left:12px;top:44px;padding:6px 14px;min-height:36px;font-size:14px;background:#ffffff22;color:var(--ink)}
+#retry,#center,#debugToggle{position:fixed;left:12px;top:44px;padding:6px 14px;min-height:36px;font-size:14px;background:#ffffff22;color:var(--ink)}
 #center{left:118px}
-#retry[hidden],#center[hidden]{display:none}
+#debugToggle{left:236px}
+#debugToggle[aria-pressed=true]{background:#ffc766;color:#271805}
+#debug{position:fixed;bottom:0;left:0;right:0;background:#120f0de8;color:#ffefdc;text-align:center;font:600 clamp(11px,1.85vw,14px)/1.42 system-ui,sans-serif;font-variant-numeric:tabular-nums;pointer-events:none;padding:3px 4px max(4px,env(safe-area-inset-bottom))}
+#readout{color:#ffd177}
+#meter{display:inline-block;vertical-align:middle;position:relative;width:18vw;height:7px;border-radius:5px;background:linear-gradient(to right,#67594c 49%,white 49% 51%,#67594c 51%);margin:0 6px}
+#marker{position:absolute;top:-2px;left:50%;width:11px;height:11px;border-radius:50%;transform:translateX(-50%);background:#62eac4}
+@media(max-width:600px){#retry,#center,#debugToggle{padding:5px 8px;font-size:12px}#center{left:100px}#debugToggle{left:199px}}
+#retry[hidden],#center[hidden],#debugToggle[hidden]{display:none}
 #count{position:fixed;inset:0;display:grid;place-items:center;font-size:96px;font-weight:800;color:var(--acc);text-shadow:0 4px 24px #000a;pointer-events:none}
 #count[hidden]{display:none}
 #hint{position:fixed;left:0;right:0;bottom:14px;text-align:center;color:var(--sub);font-size:14px;pointer-events:none;padding:0 16px}
@@ -37,6 +44,12 @@ button:focus-visible,.btn:focus-visible{outline:3px solid var(--ink);outline-off
 <header><h1>中華鍋あおり</h1><div id="hud"><b id="time">30.0</b><span id="toss">あおり 0回</span><br><span id="keep">鍋の中 100%</span><br><span id="cook">ちょうど 0%・焦げ 0%</span><br><span id="sensor">傾きセンサー: なし</span></div></header>
 <button id="retry" hidden>やり直す</button>
 <button id="center" hidden>鍋を中央へ</button>
+<button id="debugToggle" aria-pressed="true" hidden>デバッグ ON</button>
+<div id="debug" hidden>
+  <div>← 前進 <span id="meter"><span id="marker" style="left:50%"></span></span> 後退 →　<span id="readout"></span></div>
+  <div id="values"></div>
+  <div id="axes"></div>
+</div>
 <div id="count" hidden>3</div>
 <p id="hint">上にスワイプしてあおる・左右にドラッグで前後</p>
 <section class="card" id="turn" hidden><div><h2>横向きにしてください</h2><p>中華鍋は横持ちで遊びます。画面の自動回転がオフなら、オンにしてください。</p></div></section>
@@ -54,7 +67,7 @@ button:focus-visible,.btn:focus-visible{outline:3px solid var(--ink);outline-off
 </div></section>
 <script>
 {
-const W = 640, H = 360;
+const W = 712, H = 360;
 const G = 0.14;                       // gravity in px per substep^2 (2 substeps per frame)
 const N = 230, r = 3.3, D = r * 2;
 // the wok at rest; it is drawn and collided in its own frame, then turned and slid by the pose below
@@ -214,20 +227,23 @@ let gzlp = null;
 const sens = { n: 0, t: 0 }, LOOKAHEAD = 0.012;
 // Horizontal strokes use sensor time so each braking sample is applied once.
 // Position survives a stop. Only a new round or an explicit reset centers it.
+const START_A = 0.20, RUN_A = 0.12;
 const slide = { x: 0, v: 0, quiet: 0, elapsed: 0, endX: 0, endT: 0 };
 function stopSlide() {
   slide.v = slide.quiet = slide.elapsed = 0;
 }
 function resetSlide() {
   stopSlide();
-  slide.x = 0;
+  slide.x = 0; lastMove = -Infinity;
 }
 function clipSlide(x) {
-  return Math.max(-SLIDE_MAX, Math.min(SLIDE_MAX, x));
+  // Keep a short overtravel reserve so reversing a large stroke returns to its origin.
+  const travel = SLIDE_MAX * 1.3;
+  return Math.max(-travel, Math.min(travel, x));
 }
 function updateSlide(a, dt) {
   if (dt <= 0) return;
-  const moving = Math.abs(a) > (slide.elapsed ? 0.14 : 0.30);
+  const moving = Math.abs(a) > (slide.elapsed ? RUN_A : START_A);
   if (!moving && !slide.elapsed) return;
   slide.quiet = moving ? 0 : slide.quiet + dt;
   if (slide.quiet >= 0.10) {
@@ -239,7 +255,11 @@ function updateSlide(a, dt) {
     return;
   }
   // Do not integrate a persistent tilt error indefinitely.
-  if (slide.elapsed > 0.85) { slide.v = 0; return; }
+  if (slide.elapsed > 0.85) {
+    // A bias can outlast a stroke. Let an opposite impulse start the return.
+    if (a * slide.x >= 0) { slide.v = 0; return; }
+    stopSlide();
+  }
   slide.elapsed += dt;
   const v = slide.v;
   const accel = moving ? Math.max(-18, Math.min(18, a)) : 0;
@@ -304,7 +324,7 @@ addEventListener('devicemotion', e => {
   // the hand's own acceleration (m/s^2): what the accelerometer reads minus gravity, turned from the phone's axes to the room's
   const [mx, my] = rot(gin * grav.x - ax, gin * grav.y - ay, turn);
   // Estimate bias only while quiet. Do not learn the braking pulse of a push.
-  if (!slide.elapsed && Math.abs(w) < 0.15 && Math.hypot(mx, my) < (counting ? 0.8 : 0.3)) {
+  if (!slide.elapsed && Math.abs(w) < 0.15 && Math.hypot(mx, my) < (counting ? 0.8 : START_A)) {
     const k = Math.min(1, dt / (counting ? 0.15 : 1.2));
     bias.x += (mx - bias.x) * k; bias.y += (my - bias.y) * k;
   }
@@ -314,12 +334,17 @@ addEventListener('devicemotion', e => {
   // Include deceleration at the instant the wrist stops.
   const steady = 1 / (1 + (Math.max(spin, sensor?.spin ?? 0) / 1.2) ** 2);
   const ahead = turn - Math.max(-0.035, Math.min(0.035, w * LOOKAHEAD));
+  const hx = (mx - bias.x) * (0.25 + 0.75 * steady);
   if (playing) {
     const elapsed = sensor ? (now - sensor.t) / 1000 : dt;
     if (elapsed > 0.08) stopSlide();
-    else updateSlide((mx - bias.x) * (0.25 + 0.75 * steady), Math.max(0, elapsed));
+    else updateSlide(hx, Math.max(0, elapsed));
+    if (Math.abs(slide.v) > 0.025) {
+      lastDirection = slide.v > 0 ? '後退 →' : '← 前進';
+      lastMove = now;
+    }
   }
-  sensor = { a: limit(ahead, ahead > 0 ? TILT_MAX : -TILT_MIN), turn, spin,
+  sensor = { a: limit(ahead, ahead > 0 ? TILT_MAX : -TILT_MIN), turn, spin, hx, mx, w, hasGyro, xyz: [g.x, g.y, g.z],
     hy: clean(my - bias.y) * steady, t: now };
   if (now - sens.t > 1000) { $('sensor').textContent = `センサー ${Math.round(sens.n * 1000 / (now - sens.t))}回/秒・ジャイロ${hasGyro ? 'あり' : 'なし'}`; sens.n = 0; sens.t = now; }
   if ($('sensor').dataset.on !== '1') {
@@ -348,6 +373,37 @@ function gyroRate(rr, ax, ay, dt, gin) {
   gcal.prev = pa;
   return g3[gcal.c] * gcal.k;
 }
+let debugOn = true, debugTime = -Infinity, lastMove = -Infinity, lastDirection = '';
+function showDebug() {
+  $('debug').hidden = !debugOn || !(counting || playing);
+  $('hint').hidden = !$('debug').hidden;
+  $('debugToggle').textContent = debugOn ? 'デバッグ ON' : 'デバッグ OFF';
+  $('debugToggle').setAttribute('aria-pressed', String(debugOn));
+  debugTime = -Infinity;
+}
+$('debugToggle').addEventListener('click', () => { debugOn = !debugOn; showDebug(); });
+function updateDebug(now) {
+  if ($('debug').hidden || now - debugTime < 65) return;
+  debugTime = now;
+  const signed = (v, n = 1) => Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(n) : '―';
+  const fresh = sensor && now - sensor.t < 100;
+  const edge = Math.abs(pose.s) >= SLIDE_MAX - 2;
+  const state = counting ? '準備中' : !fresh ? '入力なし' : edge ? (slide.x > 0 ? '右端' : '左端') :
+    Math.abs(slide.v) > 0.025 ? lastDirection : slide.elapsed > 0.85 ? '補正待ち' :
+    now - lastMove < 900 ? '直前 ' + lastDirection : '停止';
+  $('marker').style.left = (50 + 50 * pose.s / SLIDE_MAX) + '%';
+  $('readout').textContent = state + '　鍋 ' + signed(Math.round(pose.s), 0) + ' px';
+  if (!fresh) {
+    $('values').textContent = sensor ? 'センサー更新待ち' : 'センサー未受信・タッチ操作可';
+    $('axes').textContent = 'スマホを横に持ち、画面を自分に向けてください';
+    return;
+  }
+  $('values').textContent = '左右加速度 ' + signed(sensor.mx,2) + ' → 補正後 ' + signed(sensor.hx,2) +
+    ' m/s²　推定速度 ' + signed(slide.v,2) + ' m/s';
+  $('axes').textContent = '重力込み XYZ ' + sensor.xyz.map(v => signed(v)).join(' / ') +
+    ' m/s²　傾き ' + signed(sensor.turn * 180 / Math.PI) + '°　回転 ' +
+    (sensor.hasGyro ? signed(sensor.w * 180 / Math.PI,0) + '°/s' : 'なし');
+}
 // touch fallback: swipe up to flick the wok, drag sideways to slide it
 let anim = [], drag = null, dragShift = 0;
 function toss(s = 1) {
@@ -372,7 +428,7 @@ function start() {
   resetMotion(); resetSlide(); drag = null; dragShift = 0;
   reset(); for (let i = 0; i < 240; i++) step(0, 0, 0, 0, 0, 0);
   tosses = 0; air = false; playing = false; cooking = false; counting = true; tCount = performance.now() + 3000;
-  $('start').hidden = true; $('done').hidden = true; $('center').hidden = $('retry').hidden = false; $('count').hidden = false; $('count').textContent = '3';
+  $('start').hidden = true; $('done').hidden = true; $('debugToggle').hidden = $('center').hidden = $('retry').hidden = false; showDebug(); $('count').hidden = false; $('count').textContent = '3';
   $('time').textContent = '30.0';
 }
 $('center').addEventListener('click', resetSlide);
@@ -390,7 +446,7 @@ function doneness() { // share of the rice still in the pan that is raw, just ri
   n = n || 1; return { raw: Math.round(raw / n * 100), good: Math.round(good / n * 100), burnt: Math.round(burnt / n * 100) };
 }
 function finish() {
-  playing = false; cooking = false; $('center').hidden = $('retry').hidden = true;
+  playing = false; cooking = false; $('debugToggle').hidden = $('center').hidden = $('retry').hidden = true; showDebug();
   const k = Math.round(kept() * 100), d = doneness();
   const t = k < 60 ? '床がチャーハン' : d.burnt >= 30 ? '真っ黒チャーハン' : d.raw >= 50 ? '生焼けチャーハン' : d.good >= 70 && tosses >= 20 ? '中華の鉄人' : d.good >= 50 ? 'パラパラ' : 'まだら焼き';
   $('title').textContent = t; $('res').textContent = 'ちょうど良い ' + d.good + '%';
@@ -490,7 +546,7 @@ function tick(now) {
     // Interpolate the measured position at physics rate, including low-rate sensors.
     const rm = room(ta);
     const raw = slide.x;
-    const target = limit(raw, raw < 0 ? -rm.sl : rm.sr);
+    const target = Math.max(rm.sl, Math.min(rm.sr, raw));
     shift += (target + dragShift - shift) * (1 - Math.exp(-dtf / 0.025));
     liftV += (SHIFT_GAIN * hy - ww * lift - dmp * liftV) * dtf; lift += liftV * dtf;
     // the wok stops at the edge of the screen (a hard stop, like hitting the end of your reach)
@@ -505,6 +561,7 @@ function tick(now) {
     step(a0, s0, t0, am, sm, tm); step(am, sm, tm, a1, s1, t1);
   }
   pose.a = a1; pose.s = s1; pose.t = t1;
+  updateDebug(now);
   let up = 0, inside = 0;
   for (let i = 0; i < N; i++) if (!lost[i]) { inside++; if (toLocal(x[i], y[i], pose.a, pose.s, pose.t)[1] < wok.rimY - 10) up++; }
   if (!air && up > inside * 0.2) { air = true; if (playing) tosses++; }

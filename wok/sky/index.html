@@ -3,67 +3,56 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>中華鍋あおり ｜ 俯瞰版</title>
-<meta name="description" content="画面を天井に向けて横持ちし、左端を持ち上げてチャーハンをあおる物理ゲーム。鍋を斜め上から見る俯瞰版。">
+<title>中華鍋あおり ｜ 調理人視点</title>
+<meta name="description" content="画面を天井に向けて縦持ちし、上端を持ち上げてチャーハンをあおる物理ゲーム。持ち手から鍋を見下ろす調理人視点。">
 <style>
-:root{--bg:#17100c;--ink:#fff3e6;--sub:#c9b39c;--acc:#ff7a1a}
-*{box-sizing:border-box;min-width:0}
-html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hiragino Maru Gothic ProN","M PLUS Rounded 1c",system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
-#stage{position:fixed;inset:0;width:100%;height:100%;display:block}
-header{position:fixed;top:0;left:0;right:0;padding:12px 16px;display:flex;justify-content:space-between;gap:12px;pointer-events:none}
-h1{margin:0;font-size:20px;line-height:1.2}
-#hud{text-align:right;font-variant-numeric:tabular-nums;color:var(--sub);font-size:14px}
-#hud b{display:block;font-size:26px;color:var(--ink);line-height:1.1}
-#retry,#center,#debugToggle{position:fixed;left:12px;top:44px;padding:6px 14px;min-height:36px;font-size:14px;background:#ffffff22;color:var(--ink)}
-#center{left:118px}
-#debugToggle{left:236px}
-#debugToggle[aria-pressed=true]{background:#ffc766;color:#271805}
-#debug{position:fixed;bottom:0;left:0;right:0;background:#120f0de8;color:#ffefdc;text-align:center;font:600 clamp(11px,1.85vw,14px)/1.42 system-ui,sans-serif;font-variant-numeric:tabular-nums;pointer-events:none;padding:3px 4px max(4px,env(safe-area-inset-bottom))}
-#readout{color:#ffd177}
-#meter{display:inline-block;vertical-align:middle;position:relative;width:18vw;height:7px;border-radius:5px;background:linear-gradient(to right,#67594c 49%,white 49% 51%,#67594c 51%);margin:0 6px}
-#marker{position:absolute;top:-2px;left:50%;width:11px;height:11px;border-radius:50%;transform:translateX(-50%);background:#62eac4}
-@media(max-width:600px){#retry,#center,#debugToggle{padding:5px 8px;font-size:12px}#center{left:100px}#debugToggle{left:199px}}
-#retry[hidden],#center[hidden],#debugToggle[hidden]{display:none}
-#count{position:fixed;inset:0;display:grid;place-items:center;font-size:96px;font-weight:800;color:var(--acc);text-shadow:0 4px 24px #000a;pointer-events:none}
-#count[hidden]{display:none}
-#hint{position:fixed;left:0;right:0;bottom:14px;text-align:center;color:var(--sub);font-size:14px;pointer-events:none;padding:0 16px}
-.card{position:fixed;inset:0;display:grid;place-items:center;background:#17100cb8;padding:16px}
-.card[hidden]{display:none}
-.card div{background:#2a1d15;border-radius:20px;padding:24px;max-width:340px;text-align:center;box-shadow:0 10px 40px #0008}
-.card h2{margin:0 0 8px;font-size:26px;line-height:1.2}
-.card p{margin:0 0 16px;color:var(--sub)}
-.big{font-size:40px;font-weight:700;color:var(--acc);margin:4px 0;font-variant-numeric:tabular-nums;line-height:1.2}
-button,.btn{font:inherit;font-weight:700;border:0;border-radius:999px;padding:12px 22px;min-height:44px;background:var(--acc);color:#fff;cursor:pointer;text-decoration:none;display:inline-block;margin:4px}
-button.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px currentColor}
-button:focus-visible,.btn:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
-:root{--bg:#10151b;--ink:#fff4dd;--sub:#d1c6b7;--acc:#ff9b41}
-header{padding:12px max(18px,env(safe-area-inset-right)) 0 max(18px,env(safe-area-inset-left));text-shadow:0 1px 5px #000}
-h1{font-size:17px;letter-spacing:.06em}small{color:#ffb163;font-size:11px;margin-left:4px}
-#hud{font-size:12px}#hud b{font:700 28px/1 system-ui;color:#ffe2ad}
-#retry,#center,#debugToggle{top:38px;font-size:11px;padding:5px 10px;min-height:28px;background:#0d1219cc;border:1px solid #ffffff32}
-#center{left:101px}#debugToggle{left:196px}
-#debugToggle[aria-pressed=true]{background:#ffbc6b;color:#251901}
-#hint{font-size:12px;bottom:3px;margin:0;color:#ffe3b9;text-shadow:0 1px 4px black}
-.card{background:#090f19ab;overflow:auto;padding:10px}
-.card div{background:#17202c;border:1px solid #ffffff24;box-shadow:0 18px 60px #0008;padding:20px;max-width:410px}
-button,.btn{color:#24180b;background:linear-gradient(#ffbd66,#ff9237)}
-#start{place-items:center start;padding-left:max(4.5vw,env(safe-area-inset-left));background:linear-gradient(90deg,#090e16f7 0%,#090e16df 28%,#090e1600 60%)}
-#start div{padding:0;text-align:left;width:38vw;max-width:370px;background:none;box-shadow:none;border:none}
-#start h2{font-size:clamp(20px,3.45vw,35px);letter-spacing:-.04em;white-space:nowrap}
-#start h2:before{content:'30 秒チャレンジ';display:block;color:var(--acc);font-size:12px;letter-spacing:.15em;margin-bottom:10px}
-#start p{font-size:clamp(12px,1.65vw,16px);line-height:1.75;margin:12px 0 18px}
-#go{margin:0 12px 0 0;min-height:40px;padding:10px 18px;font-size:14px}
-#old{font-size:12px;color:#d5c6ad;text-underline-offset:4px;white-space:nowrap}
-body:has(#start:not([hidden])) :is(#hud,#hint){visibility:hidden}
-body:has(#start:not([hidden])) header{z-index:2;padding-left:4.5vw}
-#turn{z-index:10}
-@media(max-height:330px){#start p{margin:7px 0;line-height:1.45}#start h2:before{margin-bottom:4px}#start div{margin-top:20px}.card div{padding:12px}.card p{margin-bottom:6px}}
+:root{--ink:#fff3da;--muted:#d6cabc;--gold:#ffb458;--safe:max(12px,env(safe-area-inset-bottom))}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#101620;color:var(--ink);font:15px/1.5 "Hiragino Kaku Gothic ProN","Yu Gothic",system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#stage,.card{position:fixed;inset:0;width:100%;height:100%}
+header{position:fixed;inset:max(12px,env(safe-area-inset-top)) 16px auto;pointer-events:none;text-shadow:0 1px 4px #000}
+h1{font-size:16px;margin:0;letter-spacing:.05em}
+small{display:block;font-size:11px;color:var(--gold);margin-top:2px}
+#hud{font-size:12px;line-height:1.55;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+#time{position:absolute;right:0;top:0;font:700 30px/1.2 system-ui;color:var(--ink)}
+#toss{position:absolute;top:45px;left:0;font-size:15px;font-weight:bold;color:var(--gold)}
+#hud br{display:none}
+#keep,#cook{display:block}
+#sensor{position:absolute;top:72px;left:0;color:#96ddd0;font-size:11px}
+button,.btn{font:inherit;font-weight:700;cursor:pointer;background:linear-gradient(#ffbe69,#ff902e);color:#2a180c;display:inline-block;text-decoration:none;border:none;border-radius:40px;padding:12px 18px}
+button:focus-visible,a:focus-visible{outline:2px solid white;outline-offset:3px}
+#center,#retry,#debugToggle{position:fixed;bottom:var(--safe);width:min(29vw,132px);height:40px;padding:0 2px;transform:translateX(-50%);font-size:clamp(10px,3vw,13px);background:#151e2bee;color:var(--ink);border:1px solid #ffffff36}
+#retry{left:18%}#center{left:50%}#debugToggle{left:82%}
+#debugToggle[aria-pressed=true]{color:#211808;background:var(--gold)}
+#hint,#debug{position:fixed;bottom:calc(var(--safe) + 50px);text-align:center;left:0;right:0;pointer-events:none;margin:0}
+#hint{font-size:clamp(10px,3vw,14px);color:var(--muted);text-shadow:0 1px 4px #000}
+#debug{padding:7px;background:#0d1624eb;font:600 clamp(10px,2.7vw,13px)/1.6 system-ui}
+#readout{color:var(--gold)}
+#meter{display:inline-block;vertical-align:middle;position:relative;width:16vw;height:5px;border-radius:5px;background:linear-gradient(to right,#67594c 49%,white 49% 51%,#67594c 51%);margin:0 4px}
+#marker{position:absolute;top:-2px;width:9px;height:9px;border-radius:50%;transform:translateX(-50%);background:#62eac4}
+#count{position:fixed;top:16%;width:100%;text-align:center;font-size:min(15vw,72px);font-weight:900;color:var(--gold);text-shadow:0 3px 24px #000;pointer-events:none}
+.card{display:grid;place-items:center;text-align:center;background:#090e17bf;padding:16px;overflow:auto}
+.card h2{margin:0;font-size:clamp(22px,7.6vw,36px);line-height:1.3;letter-spacing:.015em}
+.card p{color:var(--muted);margin:12px 0 20px;line-height:1.7}
+#turn{z-index:10;background:#101720f5}
+#start{display:flex;flex-direction:column;align-items:center;justify-content:space-between;background:linear-gradient(#070d16b0,transparent 27%,transparent 67%,#080e19c9);padding:max(4.5dvh,env(safe-area-inset-top)) 10px var(--safe)}
+.intro span{display:block;color:var(--gold);font-weight:700;font-size:clamp(11px,1.7dvh,15px);letter-spacing:.18em;margin-bottom:6px}
+.actions{width:min(96%,370px)}
+.actions p{font-size:clamp(12px,3.4vw,15px);margin:0 0 1.8dvh}
+#go{width:80%;height:clamp(44px,6.6dvh,58px);font-size:17px;letter-spacing:.08em;padding:0;box-shadow:0 5px 23px #ec69152e,inset 0 1px 1px #ffffff66}
+#old{display:block;width:fit-content;margin:1.25dvh auto 0;font-size:12px;color:#cec3b4;text-underline-offset:4px}
+body:has(#start:not([hidden])) :is(header,#hint){visibility:hidden}
+#done>div{padding:22px 16px;border-radius:24px;background:#17202c;border:1px solid #ffffff24;width:min(100%,390px)}
+#done button,#done a{font-size:14px;padding:12px}
+#done .ghost{background:none;border:1px solid #fff6;color:var(--ink)}
+.big{font-size:32px;font-weight:bold;color:var(--gold)}
+@media(max-height:620px){#start{padding-top:2.5dvh}.card h2{font-size:24px}.actions p{font-size:11px;line-height:1.5}#old{margin-top:4px}#start .intro span{margin-bottom:0}}
 </style>
 </head>
 <body>
 <canvas id="stage"></canvas>
-<header><h1>中華鍋あおり <small>俯瞰版</small></h1><div id="hud"><b id="time">30.0</b><span id="toss">あおり 0回</span><br><span id="keep">鍋の中 100%</span><br><span id="cook">ちょうど 0%・焦げ 0%</span><br><span id="sensor">傾きセンサー: なし</span></div></header>
+<header><h1>中華鍋あおり <small>調理人視点</small></h1><div id="hud"><b id="time">30.0</b><span id="toss">あおり 0回</span><br><span id="keep">鍋の中 100%</span><br><span id="cook">ちょうど 0%・焦げ 0%</span><br><span id="sensor">傾きセンサー: なし</span></div></header>
 <button id="retry" hidden>やり直す</button>
 <button id="center" hidden>鍋を中央へ</button>
 <button id="debugToggle" aria-pressed="false" hidden>デバッグ OFF</button>
@@ -74,13 +63,16 @@ body:has(#start:not([hidden])) header{z-index:2;padding-left:4.5vw}
   <div id="rates"></div>
 </div>
 <div id="count" hidden>3</div>
-<p id="hint">上下はそのまま、左ドラッグで前進、右で後退・上スワイプであおる</p>
-<section class="card" id="turn" hidden><div><h2>横向きにしてください</h2><p>中華鍋は横持ちで遊びます。画面を立てて横向きに切り替えてから、天井に向けてください。</p></div></section>
-<section class="card" id="start"><div>
-<h2>チャーハンをあおれ</h2>
-<p>横持ちで右端を握ります。<br>画面を天井に向けて3秒キープ。<br>左端を上げて鍋をあおろう。</p>
-<button id="go">火をつける</button><a id="old" href="../">従来版へ ↗</a>
-</div></section>
+<p id="hint">上にスワイプしてあおる</p>
+<section class="card" id="turn" hidden><div><h2>縦向きで遊びます</h2><p>スマホを縦向きにしてから、画面を天井に向けてください。</p></div></section>
+<section class="card" id="start">
+  <div class="intro"><span>30 秒チャレンジ</span><h2>チャーハンをあおれ</h2></div>
+  <div class="actions">
+    <p>スマホの下端を持ち、画面を上に向けて３秒。<br>手首で上端を持ち上げて、鍋をあおろう。</p>
+    <button id="go">火をつける</button>
+    <a id="old" href="../">横持ちの従来版へ ↗</a>
+  </div>
+</section>
 <section class="card" id="done" hidden><div>
 <h2 id="title">パラパラ</h2>
 <div class="big" id="res">0回</div>
@@ -357,7 +349,7 @@ function updateTravel(axis, a, dt) {
     axis.endT = axis.elapsed;
   }
 }
-// Integrate around the short edge of the landscape screen.
+// Integrate around the short edge of the portrait screen.
 // Amplify short wrist flicks. The geometric limit still protects the rim.
 const GYRO_GAIN = 1.35;
 const gyro = { onset: 0, direction: 0, stamp: null, validAt: -Infinity, turn: 0, bias: 0, samples: 0, quiet: 0 };
@@ -396,7 +388,7 @@ function resetMotion() {
 }
 addEventListener('devicemotion', e => {
   const g = e.accelerationIncludingGravity || {}, rr = e.rotationRate || {};
-  const orientation = screen.orientation?.angle ?? window.orientation ?? 90;
+  const orientation = screen.orientation?.angle ?? window.orientation ?? 0;
   const now = performance.now();
   if (orientation !== lastOrientation || (lastT && now - lastT > 500)) {
     lastOrientation = orientation; resetMotion();
@@ -406,13 +398,14 @@ addEventListener('devicemotion', e => {
   const elapsed = gyro.stamp === null ? 0 : (stamp - gyro.stamp) / 1000;
   gyro.stamp = stamp;
   const dt = elapsed > 0 && elapsed <= 0.1 ? elapsed : 0;
-  // Screen right and screen up, expressed in the device's natural orientation.
+  // World X runs from the far rim to the cook. A positive rotation
+  // about screen right lifts the top edge, so the far rim rises.
   const oa = orientation * Math.PI / 180;
   const c = Math.round(Math.cos(oa)), s = Math.round(Math.sin(oa));
-  const axis = s ? 0 : 1;
-  const reading = s ? rr.alpha : rr.beta;
+  const axis = c ? 0 : 1;
+  const reading = c ? rr.alpha : rr.beta;
   const gyroOK = Number.isFinite(reading);
-  const w = integrateGyro(gyroOK ? -(s || c) * reading : null, dt);
+  const w = integrateGyro(gyroOK ? -(c || -s) * reading : null, dt);
   if (gyroOK) gyro.validAt = now;
   const hasGyro = now - gyro.validAt < 120;
   const magnitude = Math.hypot(g.x ?? NaN, g.y ?? NaN, g.z ?? NaN);
@@ -423,11 +416,10 @@ addEventListener('devicemotion', e => {
       flat.sign = Math.sign(g.z);
       flat.ready = true;
     }
-    // A face-up phone has positive normalized Z. Lifting the left edge makes
-    // the component of the up vector along screen right negative.
-    const right = flat.sign * (c * g.x - s * g.y);
+    // Toward the cook is the negative of the screen-up direction.
+    const toward = -flat.sign * (s * g.x + c * g.y);
     const normal = flat.sign * g.z;
-    const angle = Math.atan2(-right, normal);
+    const angle = Math.atan2(-toward, normal);
     if (flat.ready && flat.zero === null) flat.zero = angle;
     if (counting && flat.ready && Math.abs(normal) > 7) {
       flat.zero += wrap(angle - flat.zero) * 0.12;
@@ -444,20 +436,20 @@ addEventListener('devicemotion', e => {
     const steady = 1 / (1 + (Math.max(Math.abs(w), sensor?.spin || 0) / 1.2) ** 2);
     const a = e.acceleration;
     const linear = a && [a.x,a.y,a.z].every(Number.isFinite);
-    const u = linear ? flat.sign * (c * a.x - s * a.y) : right;
+    const u = linear ? -flat.sign * (s * a.x + c * a.y) : toward;
     const v = linear ? flat.sign * a.z : normal;
     hx = (u * Math.cos(tilt) + v * Math.sin(tilt)) * steady ** 2;
     hy = (u * Math.sin(tilt) - v * Math.cos(tilt) + (linear ? 0 : flat.gravity)) * steady ** 2;
   }
   const turn = gyro.turn, spin = Math.abs(w);
   if (playing && valid && flat.ready && dt > 0 && dt <= 0.08) {
-    if (hasGyro || Number.isFinite(e.acceleration?.x)) {
+    if (hasGyro || Number.isFinite(e.acceleration?.[c ? 'y' : 'x'])) {
       updateTravel(horizontal, hx, dt); updateTravel(vertical, hy, dt);
     }
     if (Math.max(Math.abs(vertical.v), Math.abs(horizontal.v)) > 0.025) {
       lastMove = now;
       lastDirection = Math.abs(vertical.v) > Math.abs(horizontal.v)
-        ? (vertical.v < 0 ? '上昇 ↑' : '下降 ↓') : (horizontal.v < 0 ? '← 前進' : '後退 →');
+        ? (vertical.v < 0 ? '上昇 ↑' : '下降 ↓') : (horizontal.v < 0 ? '↑ 奥へ' : '手前へ ↓');
     }
   } else { stopTravel(vertical); stopTravel(horizontal); }
   const ahead = gyroTarget(turn, w, dt);
@@ -467,7 +459,7 @@ addEventListener('devicemotion', e => {
   if ($('sensor').dataset.on !== mode) {
     $('sensor').dataset.on = mode;
     $('sensor').textContent = mode;
-    $('hint').textContent = mode === 'タッチ' ? '上にスワイプしてあおる' : '画面を天井に向けて、左端を持ち上げる';
+    $('hint').textContent = mode === 'タッチ' ? '上にスワイプしてあおる' : '画面を天井に向けて、上端を持ち上げる';
   }
 });
 let debugOn = false, debugTime = -Infinity, lastMove = -Infinity, lastDirection = '';
@@ -492,7 +484,7 @@ function updateDebug(now) {
   if (!fresh) {
     $('values').textContent = sensor ? 'センサー更新待ち' : 'センサー未受信・タッチ操作可';
     $('rates').textContent = '';
-    $('axes').textContent = 'スマホを横に持ち、画面を天井に向けてください';
+    $('axes').textContent = 'スマホを縦に持ち、画面を天井に向けてください';
     return;
   }
   $('values').textContent = '鍋への加速度　前後 ' + signed(sensor.hx,2) + '　上下 ' + signed(-sensor.hy,2) + ' m/s²';
@@ -520,11 +512,10 @@ addEventListener('pointerdown', e => {
 addEventListener('pointermove', e => {
   if (!drag || e.pointerId !== drag.id || drag.tossed) return;
   const dx = (e.clientX - drag.x) / (sc || 1);
-  dragSlide = Math.max(-SLIDE_MAX, Math.min(SLIDE_MAX, dx));
   const dy = (e.clientY - drag.y) / (sc || 1);
   if (dy < -30 && -dy > Math.abs(dx) && performance.now()-drag.t < 180) {
     drag.tossed = true; dragSlide = dragLift = 0; toss();
-  } else dragLift = Math.max(-SHIFT_MAX, Math.min(SHIFT_MAX, dy));
+  } else dragSlide = Math.max(-SLIDE_MAX, Math.min(SLIDE_MAX, dy));
 });
 function endDrag(e) { if (drag && e.pointerId === drag.id) { drag = null; dragSlide = dragLift = 0; } }
 addEventListener('pointerup', endDrag);
@@ -548,7 +539,7 @@ $('center').addEventListener('click', () => {
 $('retry').addEventListener('click', e => { e.stopPropagation(); start(); });
 $('go').addEventListener('click', async () => {
   await askMotion();
-  try { await document.documentElement.requestFullscreen(); await screen.orientation.lock('landscape'); } catch (_) {}
+  try { await document.documentElement.requestFullscreen(); await screen.orientation.lock('portrait'); } catch (_) {}
   start();
 });
 $('again').addEventListener('click', start);
@@ -573,8 +564,9 @@ const cv = $('stage'), ctx = cv.getContext('2d');
 let dpr = 1, cw = 0, ch = 0, sc = 1, ox = 0, oy = 0;
 function resize() {
   dpr = Math.min(2, devicePixelRatio || 1); cw = innerWidth; ch = innerHeight; cv.width = cw * dpr; cv.height = ch * dpr;
-  sc = Math.min(cw / W, ch / H); ox = (cw - W * sc) / 2; oy = (ch - H * sc) / 2;
-  $('turn').hidden = !(ch > cw && matchMedia('(pointer: coarse)').matches);
+  sc = Math.min(cw / 420, ch / 790);
+  ox = cw / 2; oy = ch * 0.435;
+  $('turn').hidden = !(cw > ch && matchMedia('(pointer: coarse)').matches);
 }
 addEventListener('resize', resize); resize();
 const COLS = ['#fff3d6', '#ffcf3a', '#4cbb4f', '#d9472b'];
@@ -586,18 +578,22 @@ const PAL = COLS.map((c, ci) => Array.from({ length: LV }, (_, l) => {
   const rgb = h < 0.55 ? mix(base, gold, h / 0.55) : mix(gold, coal, Math.min(1, (h - 0.55) / 0.55));
   return `rgb(${rgb.join(',')})`;
 }));
-// Orthographic camera elevated 36 degrees above the original simulation plane.
-const depthScale = Math.sin(Math.PI / 5), verticalScale = Math.cos(Math.PI / 5);
+// The cook looks along the handle. Simulation X is depth, Y is down,
+// and each grain keeps a stable lateral position across the bowl.
 const tau = 2 * Math.PI;
-const projectY = (py, depth = 0) => 164 + (py - 172) * verticalScale + depth * depthScale;
+const elevation = 52 * Math.PI / 180;
+const viewSin = Math.sin(elevation), viewCos = Math.cos(elevation);
+function project(front, down, lateral = 0) {
+  const x = front - wok.cx, y = down - 165;
+  const scale = 1150 / (1150 - x * viewCos + y * viewSin);
+  return { x: lateral * scale, y: (x * viewSin + y * viewCos) * scale, scale };
+}
 const lipAngle = (ARC0 + ARC1 - Math.PI) / 2;
 const lipRadius = wok.R * Math.sin((ARC1 - ARC0) / 2);
 const lipOffset = wok.R * Math.cos((ARC1 - ARC0) / 2);
-// The simulation stays in cross-section. Each grain keeps the same visual
-// depth through a toss, and the curved base lifts grains near the front/back.
 const grains = Array.from({length:N}, (_,i) => ({
-  i, z: 83 * (2 * ((i * 0.61803398875) % 1) - 1)
-})).sort((a,b) => a.z - b.z);
+  i, lateral: 95 * (2 * ((i * 0.61803398875) % 1) - 1)
+}));
 function gradient(x0,y0,x1,y1,colors) {
   const g = ctx.createLinearGradient(x0,y0,x1,y1);
   colors.forEach((color,i) => g.addColorStop(i/(colors.length-1),color));
@@ -611,124 +607,137 @@ function line(x1,y1,x2,y2,width,color) {
   ctx.lineWidth=width; ctx.strokeStyle=color; ctx.stroke();
 }
 function burner() {
-  const cx=wok.cx, cy=265;
-  oval(cx,cy+10,156,73,'#080c12');
-  oval(cx,cy,153,70,'#414956');
-  oval(cx,cy,150,68,'#111722');
-  oval(cx,cy,124,58,'#313b4a');
-  oval(cx,cy,118,55,'#0e1522');
-  const time=performance.now()/1000;
-  for(let j=0;j<46;j++) {
-    const a=tau*j/46, x=cx+108*Math.cos(a), y=cy+49*Math.sin(a);
-    const h=15+flame*19+5*Math.sin(time*12+j*5);
-    ctx.beginPath();ctx.moveTo(x-5,y);ctx.quadraticCurveTo(x-8,y-6,x+4,y-h);
-    ctx.quadraticCurveTo(x+8,y-5,x+5,y);ctx.fillStyle='#358fff';ctx.fill();
-    oval(x,y-3,3,5,'#89edff');
+  const cy = 92, time = performance.now()/1000;
+  oval(0,cy+11,179,119,'#070b11');
+  oval(0,cy,177,119,'#465365');
+  oval(0,cy,173,116,'#111822');
+  oval(0,cy,145,98,'#343c49');
+  oval(0,cy,136,92,'#0b111c');
+  const glow=ctx.createRadialGradient(0,cy,26,0,cy,162);
+  glow.addColorStop(0,'#2a82ff00');glow.addColorStop(.8,'#2a82ff55');glow.addColorStop(1,'#2a82ff00');
+  oval(0,cy,160,109,glow);
+  for(let j=0;j<54;j++) {
+    const a=tau*j/54, x=132*Math.cos(a), y=cy+91*Math.sin(a);
+    const h=20+flame*20+4*Math.sin(time*12+j*5);
+    ctx.beginPath();ctx.moveTo(x-5,y);ctx.quadraticCurveTo(x-8,y-6,x+3,y-h);
+    ctx.quadraticCurveTo(x+8,y-5,x+5,y);ctx.fillStyle='#318aff';ctx.fill();
+    oval(x,y-4,3,6,'#90f3ff');
   }
-  for(const dx of [-1,1])for(const dy of [-1,1]) {
-    line(cx+dx*88,cy+dy*36,cx+dx*143,cy+dy*64,15,'#0c1017');
-    line(cx+dx*88,cy+dy*36-5,cx+dx*143,cy+dy*64-5,9,'#343b46');
+  for(const dx of [-1,1])for(const dy of [-1,1]){
+    line(dx*86,cy+dy*61,dx*157,cy+dy*110,19,'#090e14');
+    line(dx*86,cy+dy*61-6,dx*157,cy+dy*110-6,11,'#3d4754');
   }
 }
-function drawHandle() {
-  const {a,s,t}=pose;
-  const [x0,y0]=toWorld(handleStart.x,handleStart.y,a,s,t);
-  const [x1,y1]=toWorld(handleEnd.x,handleEnd.y,a,s,t);
-  const dy=projectY(y1)-projectY(y0), dx=x1-x0, length=Math.hypot(dx,dy);
-  ctx.save();ctx.translate(x0,projectY(y0));ctx.rotate(Math.atan2(dy,dx));
-  line(0,1,length,1,25,'#141419');
-  line(0,0,length-12,0,20,gradient(0,-10,0,10,['#434b52','#fcf7d8','#6b7380','#292d36']));
-  line(29,0,length,0,23,gradient(0,-11,0,11,['#693516','#e59c55','#b86833','#60331e','#38221b']));
-  for(let j=0;j<5;j++)line(32,j*3-7,length-5,j*3-6,0.8,'#54291066');
-  ctx.lineCap='butt';
-  ctx.fillStyle=gradient(0,-12,0,12,['#494c50','#f6dba9','#797575','#29282d']);ctx.fillRect(16,-12,11,24);
-  oval(length-1,0,4,4,'#fac987');oval(length-1,0,3,3,'#30201a');ctx.restore();
+function drawHandle(start,end) {
+  // The near end is wider than the ferrule, following the same perspective as the rim.
+  const h = Math.max(44,end.y-start.y), base = start.y;
+  ctx.save();ctx.translate(0,base);
+  const ferrule = gradient(-22,0,22,0,['#353b44','#c6cbd0','#f6e7d4','#9ca2ac','#333944']);
+  const wood = gradient(-23,0,23,0,['#482416','#ab5727','#dd9351','#ae582b','#663018','#351810']);
+  ctx.beginPath();ctx.moveTo(-19,0);ctx.lineTo(-14,h*.36);ctx.lineTo(14,h*.36);ctx.lineTo(19,0);
+  ctx.closePath();ctx.fillStyle=ferrule;ctx.fill();
+  oval(0,1,19,6,'#373d46');
+  for(const x of [-10,10])oval(x,0,3.5,2.5,'#dbd5c9');
+  ctx.save();
+  ctx.beginPath();ctx.moveTo(-15,h*.25);ctx.lineTo(-22,h);
+  ctx.bezierCurveTo(-22,h+14,22,h+14,22,h);
+  ctx.lineTo(15,h*.25);ctx.closePath();ctx.fillStyle=wood;ctx.fill();ctx.clip();
+  for(let j=-6;j<=6;j++){
+    ctx.beginPath();ctx.moveTo(j*2.4,h*.28);
+    ctx.bezierCurveTo(j*3+3,h*.52,j*3-2,h*.77,j*3.6,h+8);
+    ctx.strokeStyle=j%2?'#4e1b1066':'#f7b97266';ctx.lineWidth=1;ctx.stroke();
+  }
+  ctx.restore();
+  ctx.fillStyle=ferrule;ctx.fillRect(-17,h*.22,34,10);
+  oval(0,h,22,10,'#572919');oval(0,h-2,21,9,wood);
+  oval(0,h-7,6,5,'#f5b168');oval(0,h-7,4.5,3.8,'#2d1a14');
+  ctx.restore();
 }
 function draw() {
   ctx.setTransform(dpr,0,0,dpr,0,0);
-  ctx.fillStyle=gradient(0,0,0,ch,['#101722','#273343','#141c28']);ctx.fillRect(0,0,cw,ch);
+  ctx.fillStyle=gradient(0,0,0,ch,['#101721','#273344','#101620']);ctx.fillRect(0,0,cw,ch);
+  const preview=!$('start').hidden;
   ctx.setTransform(dpr*sc,0,0,dpr*sc,dpr*ox,dpr*oy);
   ctx.lineCap='round';
-  for(let i=-12;i<=12;i++) {
-    line(-900,170+i*55,1500,170+i*55,1,'#ffffff08');
-    line(355+i*112,0,355+i*144,360,1,'#ffffff08');
+  for(let i=-15;i<=15;i++) {
+    line(-1200,i*90,1200,i*90,1,'#ffffff08');
+    line(i*42,-500,i*184,610,1,'#ffffff08');
   }
-  const preview=!$('start').hidden;
   ctx.save();
-  if(preview){ctx.translate(185,34);ctx.scale(0.85,0.85);}
+  if(preview){ctx.translate(0,-29);ctx.scale(.95,.95);}
   burner();
   const {a,s,t}=pose, angle=a+lipAngle;
   const [cx,cy]=toWorld(wok.cx,wok.cy,a,s,t);
   const sn=Math.sin(angle), cs=Math.cos(angle);
-  // Each circular section of the spherical bowl projects to a sheared ellipse.
+  // Project a circular latitude of the spherical wok into the cook's view.
   function ring(offset,radius) {
-    const path=new Path2D();
-    const px=cx-sn*offset, py=projectY(cy+cs*offset);
-    for(let j=0;j<=80;j++) {
-      const q=j*tau/80, u=radius*Math.cos(q);
-      path.lineTo(px+cs*u,py+verticalScale*sn*u+depthScale*radius*Math.sin(q));
+    const path = new Path2D();
+    for(let j=0;j<=72;j++){
+      const q=j*tau/72, u=radius*Math.cos(q);
+      const p=project(cx-sn*offset+cs*u,cy+cs*offset+sn*u,radius*Math.sin(q));
+      path.lineTo(p.x,p.y);
     }
     path.closePath();return path;
   }
-  const mx=cx-sn*lipOffset, my=projectY(cy+cs*lipOffset);
-  // Fit the projected back lip and bowl without changing the contact solver.
-  const amplitude = Math.hypot(verticalScale*sn, depthScale);
-  const top = my - amplitude*lipRadius - 9;
-  const lowOffset = Math.max(lipOffset, (wok.R+5)*verticalScale*cs);
-  const bottom = projectY(cy+cs*lowOffset) + amplitude*Math.sqrt((wok.R+5)**2-lowOffset**2);
-  const correction = Math.max(8-top, Math.min(0,H-12-bottom));
-  ctx.translate(0,correction);
-  drawHandle();
-  const metal=gradient(mx-182,my,mx+182,my,['#1b2027','#56616e','#272f39','#0c1016','#424750']);
+  const back=project(cx-sn*lipOffset-cs*lipRadius,cy+cs*lipOffset-sn*lipRadius);
+  const front=project(cx-sn*lipOffset+cs*lipRadius,cy+cs*lipOffset+sn*lipRadius);
+  // Extend the visible wooden grip toward the cook beyond the pivot.
+  const grip=project(...toWorld(handleEnd.x+55,handleEnd.y-6,a,s,t));
+  const middle=(front.y+back.y)/2;
+  const reach=Math.max(front.y+40,grip.y+12);
+  const offset=Math.max(-231-back.y,Math.min(0,295-reach));
+  ctx.translate(0,offset);
+  const metal=gradient(-185,0,185,0,['#1b2027','#626e7d','#303844','#12171e','#535e6a','#17191d']);
   ctx.fillStyle=metal;
-  for(let j=0;j<=24;j++) {
-    const off=lipOffset+(wok.R-lipOffset)*j/24;
+  for(let j=0;j<=26;j++){
+    const off=lipOffset+(wok.R-lipOffset)*j/26;
     ctx.fill(ring(off,Math.sqrt((wok.R+5)**2-off**2)));
   }
   const rim=ring(lipOffset,lipRadius);
-  const steel=gradient(mx-155,my-66,mx+155,my+66,['#777f87','#f3e2c8','#868d9b','#f7eddd','#5d697b']);
-  ctx.strokeStyle='#10151e';ctx.lineWidth=12;ctx.stroke(rim);
+  const steel=gradient(-166,middle-95,166,middle+95,['#777f87','#fff0d5','#8592a1','#f7eddd','#5d697b']);
+  ctx.strokeStyle='#10151e';ctx.lineWidth=13;ctx.stroke(rim);
   ctx.strokeStyle=steel;ctx.lineWidth=8;ctx.stroke(rim);
-  const inner=ctx.createRadialGradient(mx+15,my+36,5,mx,my,lipRadius);
-  inner.addColorStop(0,'#525257');inner.addColorStop(.42,'#383d47');inner.addColorStop(.8,'#242c37');inner.addColorStop(1,'#10151e');
+  const inner=ctx.createRadialGradient(-12,middle+28,6,0,middle,185);
+  inner.addColorStop(0,'#585654');inner.addColorStop(.45,'#3e444c');inner.addColorStop(.8,'#252d37');inner.addColorStop(1,'#10151e');
   ctx.fillStyle=inner;ctx.fill(rim);
   ctx.save();ctx.clip(rim);
-  for(let k=0;k<7;k++){
-    ctx.strokeStyle='#e0f1ff0c';ctx.lineWidth=1;
-    ctx.stroke(ring(lipOffset+5*k,lipRadius-5-7*k));
+  for(let k=0;k<11;k++){
+    ctx.strokeStyle='#e0f1ff0d';ctx.lineWidth=1;
+    ctx.stroke(ring(lipOffset+5*k,lipRadius-6-7*k));
   }
-  const [bx,by]=toWorld(wok.cx,wok.cy+wok.R-8,a,s,t);
-  ctx.translate(bx,projectY(by));ctx.rotate(angle);
-  oval(0,-7,105,35,'#130e0b4d');ctx.restore();
-  // Clip seated grains against the front lip. Airborne grains cross the rim.
+  const bottom=project(...toWorld(wok.cx,wok.cy+wok.R-10,a,s,t));
+  oval(0,bottom.y-11,100,55,'#160c0744');
+  ctx.restore();
   for(const grain of grains) {
     const i=grain.i;
     const [u,v]=toLocal(x[i],y[i],a,s,t);
     const spread=Math.sqrt(Math.max(0,1-((u-wok.cx)/lipRadius)**2));
-    const z=lost[i]?0:grain.z*spread;
+    const z=grain.lateral*spread;
     const rise=z*z/(2*wok.R);
-    grain.px=x[i]+sn*rise;
-    grain.py=projectY(y[i]-cs*rise,z);
+    const p=project(x[i]+sn*rise,y[i]-cs*rise,z);
+    grain.px=p.x;grain.py=p.y;grain.size=p.scale;
     grain.air=lost[i] || v < wok.lipY+(u-wok.cx+lipRadius)*Math.tan(lipAngle);
   }
+  grains.sort((a,b)=>a.size-b.size);
   for(const air of [false,true]){
     ctx.save();if(!air)ctx.clip(rim);
-    for(const {i,px,py,air:flying} of grains) {
+    for(const {i,px,py,size,air:flying} of grains) {
       if(air!==flying)continue;
       const c=col[i], l=Math.min(LV-1,Math.round(heat[i]/1.2*(LV-1)));
-      ctx.save();ctx.translate(px,py);ctx.rotate(ang[i]+a*0.3);
+      ctx.save();ctx.translate(px,py);ctx.scale(size,size);ctx.rotate(ang[i]);
       if(c===0){
-        oval(0,1,5.8,3.5,'#45271699');oval(0,0,5.5,3.1,PAL[c][l]);
-        oval(-1,-1,3,0.85,'#fff9d866');
+        oval(0,1,6.8,4.1,'#42240f99');oval(0,0,6.4,3.8,PAL[c][l]);
+        oval(-1,-1,3,0.9,'#fff9d866');
       } else {
-        ctx.fillStyle='#291f1c99';ctx.fillRect(-4,-3,9,9);
-        ctx.fillStyle=PAL[c][l];ctx.fillRect(-4,-4,9,8);
-        ctx.fillStyle='#fff5cb70';ctx.fillRect(-4,-4,8,1.6);
+        ctx.fillStyle='#291f1c99';ctx.fillRect(-5,-4,10,11);
+        ctx.fillStyle=PAL[c][l];ctx.fillRect(-5,-5,10,10);
+        ctx.fillStyle='#fff5cb70';ctx.fillRect(-5,-5,9,1.8);
       }
       ctx.restore();
     }
     ctx.restore();
   }
+  drawHandle(front,grip);
   ctx.restore();
 }
 
@@ -746,7 +755,7 @@ function tick(now) {
   const live = sensor && now - sensor.t < 500;
   if (!live && $('sensor').dataset.on !== '0') {
     $('sensor').dataset.on = '0'; $('sensor').textContent = 'タッチ操作';
-    $('hint').textContent = '上下はそのまま、左ドラッグで前進、右で後退・上スワイプであおる';
+    $('hint').textContent = '上下にドラッグして前後移動・上にスワイプしてあおる';
   }
   if (live && (sensor.hasGyro || sensor.tilt) && !anim.length) {
     ta = sensor.a;

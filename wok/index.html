@@ -138,7 +138,9 @@ function verticalRoom(a) {
 const x = new Float32Array(N), y = new Float32Array(N), vx = new Float32Array(N), vy = new Float32Array(N);
 const lost = new Uint8Array(N), col = new Uint8Array(N), ang = new Float32Array(N), heat = new Float32Array(N);
 const COOKED = 0.3;
-const HEAT = 0.0009;                  // Heat per substep at the bottom of the wok
+const HEAT = 0.000765;                 // Direct contact at the bottom of the wok
+const HEAT_RANGE = D * 1.5;           // Gap from the metal to the grain surface
+const INDIRECT_HEAT = 0.2;            // Fraction just off the surface, fading to zero
 let cooking = false;
 const head = new Int32Array(GX * GY), nxt = new Int32Array(N), stk = new Float32Array(N);
 const ROLL_RESISTANCE = 0.1;
@@ -189,14 +191,21 @@ function step(a0, s0, t0, a1, s1, t1) {
       const rim = rimAt(lx);
       if (ly <= rim) continue;
       const dx = lx - wok.cx, dy = ly - wok.cy, d = Math.hypot(dx, dy);
-      if (d <= wok.R - r) continue;
+      const gap = wok.R - r - d;
       if (pass === 0 && d > wok.R - r * 0.5 &&
           toLocal(x[i] - vx[i], y[i] - vy[i], a0, s0, t0)[1] <= rim) {
         lost[i] = 1;
         continue;
       }
+      // Heat once per substep, after checking for spills. Only contact applies a force.
+      if (pass === 0 && cooking && gap < HEAT_RANGE) {
+        const transfer = gap <= 0 ? 1 : INDIRECT_HEAT * (1 - gap / HEAT_RANGE);
+        const rate = heat[i] < COOKED ? HEAT * 1.5 : HEAT;
+        heat[i] = Math.min(1.3, heat[i] + transfer * rate * (0.3 + 0.7 * Math.max(0, dy / d)));
+      }
+      if (gap >= 0) continue;
       const nx = (dx * c1 - dy * sn1) / d, ny = (dx * sn1 + dy * c1) / d;
-      const depth = d - (wok.R - r);
+      const depth = -gap;
       x[i] -= depth * nx; y[i] -= depth * ny;
       // Use the metal's velocity at the contact point, including handle rotation.
       const sx = wok.cx + wok.R * dx / d, sy = wok.cy + wok.R * dy / d;
@@ -214,10 +223,6 @@ function step(a0, s0, t0, a1, s1, t1) {
         spin[i] -= 2 * friction / r;
         const roll = 2 * ROLL_RESISTANCE * vn / r;
         spin[i] -= Math.max(-roll, Math.min(roll, spin[i] - (a1 - a0)));
-      }
-      if (pass === 0 && cooking) {
-        const rate = heat[i] < COOKED ? HEAT * 1.5 : HEAT;
-        heat[i] = Math.min(1.3, heat[i] + rate * (0.3 + 0.7 * Math.max(0, dy / d)));
       }
     }
     // Grains are seeded bottom first. Alternate the sweep on every pass

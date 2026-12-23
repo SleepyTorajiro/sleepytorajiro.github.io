@@ -280,7 +280,18 @@ function updateSlide(a, dt) {
   }
 }
 // Screen-normal gyro only. No accelerometer input enters this angle or its bias.
-const gyro = { turn: 0, bias: 0, samples: 0, quiet: 0 };
+// Amplify short wrist flicks. The geometric limit still protects the rim.
+const GYRO_GAIN = 1.35;
+const gyro = { onset: 0, direction: 0, stamp: null, validAt: -Infinity, turn: 0, bias: 0, samples: 0, quiet: 0 };
+function gyroTarget(turn, w, dt) {
+  // Lead only the start of a fast swing. Fade before the hand stops.
+  const direction = Math.abs(w) >= 0.45 ? Math.sign(w) : 0;
+  if (!direction || gyro.direction !== direction) gyro.onset = 0;
+  gyro.direction = direction;
+  const lead = direction ? 0.007 * Math.max(0, 1 - gyro.onset / 0.055) : 0;
+  gyro.onset += dt;
+  return GYRO_GAIN * turn - Math.max(-0.035, Math.min(0.035, w * lead));
+}
 function integrateGyro(alpha, dt) {
   if (!Number.isFinite(alpha)) { gyro.quiet = 0; return 0; }
   if (counting) {
@@ -302,6 +313,7 @@ function resetMotion() {
   gyro.turn = gyro.bias = gyro.samples = gyro.quiet = 0;
   stopSlide();
   sensor = motionSign = psi0 = gzlp = gcal.prev = null;
+  gyro.stamp = null; gyro.validAt = -Infinity;
   lastT = 0; grav.ok = false;
   bias.x = bias.y = 0;
   gcal.xx.fill(0); gcal.xy.fill(0); gcal.yy = 0;
@@ -355,12 +367,18 @@ addEventListener('devicemotion', e => {
   const now = performance.now();
   const elapsed = lastT ? (now - lastT) / 1000 : 0;
   lastT = now;
-  const gyroDt = elapsed > 0 && elapsed <= 0.1 ? elapsed : 0;
+  // Event creation time avoids counting busy render frames as extra rotation.
+  const stamp = Number.isFinite(e.timeStamp) ? e.timeStamp : now;
+  const interval = gyro.stamp === null ? 0 : (stamp - gyro.stamp) / 1000;
+  gyro.stamp = stamp;
+  const gyroDt = interval > 0 && interval <= 0.1 ? interval : 0;
   const dt = classic ? (elapsed ? Math.max(0.008, Math.min(0.05, elapsed)) : 0.016) : gyroDt;
   const alphaOK = Number.isFinite(rr.alpha);
   const gyroW = classic ? 0 : integrateGyro(rr.alpha, gyroDt);
   const motion = estimateMotion(g, oa, rr, dt, gyroW, alphaOK);
-  const hasGyro = classic && motion ? motion.hasGyro : alphaOK;
+  // An occasional missing sample should hold the pan, not snap it flat.
+  if (alphaOK) gyro.validAt = now;
+  const hasGyro = classic && motion ? motion.hasGyro : now - gyro.validAt < 120;
   const turn = classic && motion ? motion.turn : gyro.turn;
   const w = classic && motion ? motion.w : gyroW;
   const mx = motion?.mx ?? 0;
@@ -368,7 +386,8 @@ addEventListener('devicemotion', e => {
   const spin = Math.max(Math.abs(w), sensor && dt > 0 ? Math.abs(wrap(turn - sensor.turn)) / dt : 0);
   // Include deceleration at the instant the wrist stops.
   const steady = 1 / (1 + (Math.max(spin, sensor?.spin ?? 0) / 1.2) ** 2);
-  const ahead = turn - Math.max(-0.035, Math.min(0.035, w * LOOKAHEAD));
+  // Classic retains its original continuous prediction.
+  const ahead = classic ? turn - Math.max(-0.035, Math.min(0.035, w * LOOKAHEAD)) : gyroTarget(turn, w, gyroDt);
   // Keep the braking pulse and the return of the wrist in the same channel.
   if (playing && spin > 0.65) flickUntil = now + 100;
   const flick = classic || now < flickUntil;
@@ -440,7 +459,8 @@ function updateDebug(now) {
   $('values').textContent = '左右加速度 ' + signed(sensor.mx,2) + ' → 補正後 ' + signed(sensor.hx,2) +
     ' m/s²　推定速度 ' + signed((sensor.flick ? 0 : slide.v) + swayV / 1800,2) + ' m/s';
   $('axes').textContent = '重力込み XYZ ' + sensor.xyz.map(v => signed(v)).join(' / ') +
-    (classic ? ' m/s²　傾き ' : ' m/s²　ジャイロ角 ') + signed(sensor.turn * 180 / Math.PI) + '°　回転 ' +
+    (classic ? ' m/s²　傾き ' : ' m/s²　手首 ') + signed(sensor.turn * 180 / Math.PI) + '°' +
+    (classic ? '' : ' → 鍋 ' + signed(pose.a * 180 / Math.PI) + '°') + '　回転 ' +
     (sensor.hasGyro ? signed(sensor.w * 180 / Math.PI,0) + '°/s' : 'なし');
 }
 // touch fallback: swipe up to flick the wok, drag sideways to slide it
@@ -477,7 +497,7 @@ $('center').addEventListener('click', () => {
     gyro.turn = gyro.quiet = 0;
     psi0 = null;
     grav.ok = false;
-    lastT = 0;
+    lastT = 0; gyro.stamp = null; gyro.validAt = -Infinity;
     sensor = null;
     anim = [];
   }

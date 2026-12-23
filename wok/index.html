@@ -80,9 +80,9 @@ const rimAt = lx => lx < wok.cx ? wok.lipY : wok.rimY;
 const handleStart = wok.cx + Math.sqrt(wok.R ** 2 - (wok.rimY - wok.cy) ** 2) - 10;
 const GRIP = { x: 560, y: wok.rimY - 4 };
 const PIV = GRIP; // the renderer and the collision solver rotate around the same hand
-const TILT_MAX = Math.PI / 6, TILT_MIN = -TILT_MAX; // ±30 degrees
+const TILT_MAX = 40 * Math.PI / 180, TILT_MIN = -TILT_MAX; // ±40 degrees
 const SLIDE_MAX = 140, SLIDE_GAIN = 1450;
-const SHIFT_MAX = 60;                 // px: the farthest the wok moves up and down
+const SHIFT_MAX = 60;                 // px of vertical input, before screen-edge correction
 const LIFT_GAIN = 1000; // pixels per metre of vertical travel
 const STOVE_Y = H - 60;
 const UP_MAX = 6, SIDE_MAX = 2.5;      // px per substep: the fastest the rice can fly up and sideways
@@ -117,8 +117,11 @@ function room(a) {
     y0 = Math.min(y0, qy); y1 = Math.max(y1, qy);
   }
   const pad = 10; // include the rounded handle and metal rim at every angle
+  // At steep angles the whole visible range can lie beyond the input limit.
+  const fitY = y => Math.max(pad - y0, Math.min(H - pad - y1, y));
+  const offset = fitY(0);
   return {sl: Math.max(-SLIDE_MAX, pad-x0), sr: Math.min(SLIDE_MAX, W-pad-x1),
-          tu: Math.max(-SHIFT_MAX, pad-y0), td: Math.min(SHIFT_MAX, H-pad-y1)};
+          offset, tu: fitY(offset - SHIFT_MAX), td: fitY(offset + SHIFT_MAX)};
 }
 
 // ---------- particles ----------
@@ -503,7 +506,7 @@ function updateDebug(now) {
   const state = counting ? '準備中' : drag ? 'ドラッグ' : !fresh ? 'タッチ' :
     Math.max(Math.abs(vertical.v), Math.abs(horizontal.v)) > 0.025 ? lastDirection : sensor.spin > 0.65 ? '鍋振り' :
     now - lastMove < 700 ? '直前 ' + lastDirection : '停止';
-  $('marker').style.left = (50 - 50 * pose.t / SHIFT_MAX) + '%';
+  $('marker').style.left = (50 - 50 * (pose.t - room(pose.a).offset) / SHIFT_MAX) + '%';
   $('readout').textContent = state + '　前後 ' + signed(Math.round(pose.s), 0) + ' px　高さ ' + signed(Math.round(-pose.t), 0) + ' px';
   if (!fresh) {
     $('values').textContent = sensor ? 'センサー更新待ち' : 'センサー未受信・タッチ操作可';
@@ -678,7 +681,7 @@ function tick(now) {
     const side = Math.max(rm.sl, Math.min(rm.sr, horizontal.pos + dragSlide));
     shift += (side - shift) * (1 - Math.exp(-TICK / 0.025));
     shift = Math.max(rm.sl, Math.min(rm.sr, shift));
-    const target = Math.max(rm.tu, Math.min(rm.td, vertical.pos + dragLift));
+    const target = Math.max(rm.tu, Math.min(rm.td, rm.offset + vertical.pos + dragLift));
     lift += (target - lift) * (1 - Math.exp(-TICK / 0.025));
     lift = Math.max(rm.tu, Math.min(rm.td, lift));
   }

@@ -52,11 +52,11 @@ button:focus-visible,.btn:focus-visible{outline:3px solid var(--ink);outline-off
   <div id="rates"></div>
 </div>
 <div id="count" hidden>3</div>
-<p id="hint">上下ドラッグで移動・素早く上にスワイプしてあおる</p>
+<p id="hint">上下はそのまま、右ドラッグで前進、左で後退・上スワイプであおる</p>
 <section class="card" id="turn" hidden><div><h2>横向きにしてください</h2><p>中華鍋は横持ちで遊びます。画面の自動回転がオフなら、オンにしてください。</p></div></section>
 <section class="card" id="start"><div>
 <h2>チャーハンをあおれ</h2>
-<p>画面を自分に向けてスマホを横に持ち、右端を握ります。カウント中は左右の端を同じ高さに保ちます。左端をクイッと上げて止め、ゆっくり戻します。両端を一緒に動かすと鍋が上下します。</p>
+<p>画面を自分に向けて横持ちし、右端を握ります。カウント中は水平に。左端を上げてあおり、両端で上下移動。スマホを右へ動かすと前進（←）、左で後退（→）。</p>
 <button id="go">火をつける</button>
 </div></section>
 <section class="card" id="done" hidden><div>
@@ -80,6 +80,7 @@ const rimAt = lx => lx < wok.cx ? wok.lipY : wok.rimY;
 const GRIP = { x: 540, y: 176 };
 const PIV = GRIP; // the renderer and the collision solver rotate around the same hand
 const TILT_MAX = 0.35, TILT_MIN = -0.35; // keep the far lip on screen with the longer lever
+const SLIDE_MAX = 140, SLIDE_GAIN = 1450;
 const SHIFT_MAX = 60;                 // px: the farthest the wok moves up and down
 const LIFT_GAIN = 1000; // pixels per metre of vertical travel
 const STOVE_Y = H - 60;
@@ -95,7 +96,7 @@ const CELL = D, GX = Math.ceil(W / CELL) + 1, GY = Math.ceil(H / CELL) + 1;
 const $ = id => document.getElementById(id);
 function rot(x, y, a) { const c = Math.cos(a), s = Math.sin(a); return [x * c - y * s, x * s + y * c]; }
 function wrap(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
-// a: rotation around the handle, t: vertical travel, s: fixed at zero.
+// a: rotation around the handle, t: vertical travel, s: horizontal travel.
 function toWorld(px, py, a, s, t) { const [u, v] = rot(px - PIV.x, py - PIV.y, a); return [PIV.x + u + s, PIV.y + v + t]; }
 function toLocal(qx, qy, a, s, t) { const [u, v] = rot(qx - s - PIV.x, qy - t - PIV.y, -a); return [PIV.x + u, PIV.y + v]; }
 const pose = { a: 0, s: 0, t: 0 };
@@ -103,12 +104,14 @@ const pose = { a: 0, s: 0, t: 0 };
 const OUTLINE = [];
 { for (let th = ARC0; th <= ARC1 + 1e-6; th += (ARC1 - ARC0) / 16) OUTLINE.push([wok.cx + (wok.R + 8) * Math.cos(th), wok.cy + (wok.R + 8) * Math.sin(th)]); OUTLINE.push([GRIP.x + 24, GRIP.y - 12]); }
 function room(a) {
-  let y0 = Infinity, y1 = -Infinity;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const [px, py] of OUTLINE) {
-    const [, qy] = toWorld(px, py, a, 0, 0);
+    const [qx, qy] = toWorld(px, py, a, 0, 0);
+    x0 = Math.min(x0, qx); x1 = Math.max(x1, qx);
     y0 = Math.min(y0, qy); y1 = Math.max(y1, qy);
   }
-  return {tu: Math.max(-SHIFT_MAX, 4-y0), td: Math.min(SHIFT_MAX, H-4-y1)};
+  return {sl: Math.max(-SLIDE_MAX, 4-x0), sr: Math.min(SLIDE_MAX, W-4-x1),
+          tu: Math.max(-SHIFT_MAX, 4-y0), td: Math.min(SHIFT_MAX, H-4-y1)};
 }
 
 // ---------- particles ----------
@@ -223,56 +226,60 @@ function step(a0, s0, t0, a1, s1, t1) {
 
 // ---------- input ----------
 let sensor = null, motionSign = null, psi0 = null, lastT = 0, lastOrientation = null;
-let liftBias = 0;
+let liftBias = 0, slideBias = 0;
 let gzlp = null;
 const sens = { n: 0, t: 0 }, LOOKAHEAD = 0.012;
-// Integrate only the vertical component, once per sensor sample.
+// Integrate independently so a stop on one axis does not reset the other.
 const START_A = 0.20, RUN_A = 0.12;
-const vertical = { y: 0, v: 0, quiet: 0, elapsed: 0, endY: 0, endT: 0 };
-function stopLift() {
-  vertical.v = vertical.quiet = vertical.elapsed = 0;
+function travelAxis(max, gain) {
+  return { max, gain, pos: 0, v: 0, quiet: 0, elapsed: 0, endPos: 0, endT: 0 };
 }
-function resetLift() {
-  stopLift();
-  vertical.y = 0; lastMove = -Infinity;
+const vertical = travelAxis(SHIFT_MAX, LIFT_GAIN);
+const horizontal = travelAxis(SLIDE_MAX, SLIDE_GAIN);
+function stopTravel(axis) {
+  axis.v = axis.quiet = axis.elapsed = 0;
 }
-function clipLift(y) {
-  // Keep a short overtravel reserve so reversing a large stroke returns to its origin.
-  const travel = SHIFT_MAX * 1.3;
-  return Math.max(-travel, Math.min(travel, y));
+function resetTravel() {
+  stopTravel(vertical); stopTravel(horizontal);
+  vertical.pos = horizontal.pos = 0;
+  lastMove = -Infinity;
 }
-function updateLift(a, dt) {
+function clipTravel(axis, position) {
+  const travel = axis.max * 1.3;
+  return Math.max(-travel, Math.min(travel, position));
+}
+function updateTravel(axis, a, dt) {
   if (dt <= 0) return;
-  const moving = Math.abs(a) > (vertical.elapsed ? RUN_A : START_A);
-  if (!moving && !vertical.elapsed) return;
-  vertical.quiet = moving ? 0 : vertical.quiet + dt;
-  if (vertical.quiet >= 0.10) {
+  const moving = Math.abs(a) > (axis.elapsed ? RUN_A : START_A);
+  if (!moving && !axis.elapsed) return;
+  axis.quiet = moving ? 0 : axis.quiet + dt;
+  if (axis.quiet >= 0.10) {
     // At rest the final velocity is zero. Remove the displacement caused
     // by a small constant acceleration error over the measured stroke.
-    const correction = 0.5 * vertical.v * vertical.endT * LIFT_GAIN;
-    vertical.y = clipLift(vertical.endY - Math.max(-10, Math.min(10, correction)));
-    stopLift();
+    const correction = 0.5 * axis.v * axis.endT * axis.gain;
+    axis.pos = clipTravel(axis, axis.endPos - Math.max(-10, Math.min(10, correction)));
+    stopTravel(axis);
     return;
   }
   // Do not integrate a persistent tilt error indefinitely.
-  if (vertical.elapsed > 0.85) {
+  if (axis.elapsed > 0.85) {
     // A bias can outlast a stroke. Let an opposite impulse start the return.
-    if (a * vertical.y >= 0) { vertical.v = 0; return; }
-    stopLift();
+    if (a * axis.pos >= 0) { axis.v = 0; return; }
+    stopTravel(axis);
   }
-  vertical.elapsed += dt;
-  const v = vertical.v;
+  axis.elapsed += dt;
+  const v = axis.v;
   const accel = moving ? Math.max(-18, Math.min(18, a)) : 0;
-  vertical.v = Math.max(-1.6, Math.min(1.6, v + accel * dt));
-  if (v * accel < 0 && (v * vertical.v <= 0 || Math.abs(vertical.v) < 0.012)) {
-    if (Math.abs(vertical.v) < 0.012) vertical.v = 0;
+  axis.v = Math.max(-1.6, Math.min(1.6, v + accel * dt));
+  if (v * accel < 0 && (v * axis.v <= 0 || Math.abs(axis.v) < 0.012)) {
+    if (Math.abs(axis.v) < 0.012) axis.v = 0;
     // Consecutive strokes can reverse without a stationary interval.
-    if (vertical.elapsed > 0.4) vertical.elapsed = dt;
+    if (axis.elapsed > 0.4) axis.elapsed = dt;
   }
-  vertical.y = clipLift(vertical.y + (v + vertical.v) * 0.5 * dt * LIFT_GAIN);
+  axis.pos = clipTravel(axis, axis.pos + (v + axis.v) * 0.5 * dt * axis.gain);
   if (moving) {
-    vertical.endY = vertical.y;
-    vertical.endT = vertical.elapsed;
+    axis.endPos = axis.pos;
+    axis.endT = axis.elapsed;
   }
 }
 // Screen-normal gyro only. No accelerometer input enters this angle or its bias.
@@ -307,11 +314,11 @@ function integrateGyro(degPerSec, dt) {
 }
 function resetMotion() {
   gyro.turn = gyro.bias = gyro.samples = gyro.quiet = 0;
-  stopLift();
+  stopTravel(vertical); stopTravel(horizontal);
   sensor = motionSign = psi0 = gzlp = gcal.prev = null;
   gyro.stamp = null; gyro.validAt = -Infinity;
   lastT = 0; grav.ok = false;
-  liftBias = 0;
+  liftBias = slideBias = 0;
   gcal.xx.fill(0); gcal.xy.fill(0); gcal.yy = 0;
   gcal.c = 2; gcal.k = Math.PI / 180;
 }
@@ -349,6 +356,7 @@ function estimateMotion(g, oa, rr, dt, gyroW, hasGyro) {
   // Estimate bias only while quiet. Do not learn the braking pulse of a push.
   if (Math.abs(w) < 0.15 && Math.hypot(mx, my) < 0.8) {
     const k = Math.min(1, dt / (counting ? 0.15 : 1.2));
+    if (counting || (!horizontal.elapsed && Math.abs(mx - slideBias) < START_A)) slideBias += (mx - slideBias) * k;
     if (counting || (!vertical.elapsed && Math.abs(my - liftBias) < START_A)) liftBias += (my - liftBias) * k;
   }
   return { mx, my, w, turn, hasGyro };
@@ -386,22 +394,32 @@ addEventListener('devicemotion', e => {
   // Classic retains its original continuous prediction.
   const ahead = classic ? turn - Math.max(-0.035, Math.min(0.035, w * LOOKAHEAD)) : gyroTarget(turn, w, gyroDt);
   // Reject rotational shocks at the start and end of a flick.
+  // Positive screen-right hand acceleration pushes the wok left. Suppress
+  // the centripetal acceleration of a rapid wrist flick before integration.
+  const hx = motion ? (slideBias - motion.mx) * steady * steady : 0;
   const hy = motion ? (my - liftBias) * steady * steady : 0;
   if (playing) {
-    if (!motion || dt > 0.08 || dt <= 0) stopLift();
-    else updateLift(hy, dt);
+    if (!motion || dt > 0.08 || dt <= 0) { stopTravel(vertical); stopTravel(horizontal); }
+    else {
+      updateTravel(horizontal, hx, dt);
+      updateTravel(vertical, hy, dt);
+    }
     if (Math.abs(vertical.v) > 0.025) {
       lastDirection = vertical.v < 0 ? '上昇 ↑' : '下降 ↓';
       lastMove = now;
     }
+    if (Math.abs(horizontal.v) > 0.025) {
+      lastDirection = horizontal.v < 0 ? '← 前進' : '後退 →';
+      lastMove = now;
+    }
   }
-  sensor = { a: limit(ahead, ahead > 0 ? TILT_MAX : -TILT_MIN), turn, spin, my, hy,
+  sensor = { a: limit(ahead, ahead > 0 ? TILT_MAX : -TILT_MIN), turn, spin, hx, my, hy,
     w, hasGyro, rates: [rr.alpha, rr.beta, rr.gamma], xyz: [g.x, g.y, g.z], t: now };
   if (now - sens.t > 1000) { $('sensor').textContent = `センサー ${Math.round(sens.n * 1000 / (now - sens.t))}回/秒・ジャイロ${hasGyro ? 'あり' : 'なし'}`; sens.n = 0; sens.t = now; }
   if ($('sensor').dataset.on !== '1') {
     $('sensor').dataset.on = '1'; sens.t = now; sens.n = 0;
     $('sensor').textContent = classic ? '初回設定' : hasGyro ? '鍋振り：ジャイロ' : '鍋振り：スワイプ';
-    $('hint').textContent = !classic && !hasGyro ? '上にスワイプしてあおる' : '右端を握り、左端を上げて止める・スマホ全体を上下して鍋を移動';
+    $('hint').textContent = !classic && !hasGyro ? '上にスワイプしてあおる' : '左端を上げてあおる・上下移動・右に動かして前進、左で後退';
   }
 });
 // The gyro's turn in the screen plane. By the spec it is rotationRate.gamma in deg/s, but phones differ
@@ -439,18 +457,17 @@ function updateDebug(now) {
   const signed = (v, n = 1) => Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(n) : '―';
   const fresh = sensor && now - sensor.t < 100;
   const state = counting ? '準備中' : drag ? 'ドラッグ' : !fresh ? 'タッチ' :
-    Math.abs(vertical.v) > 0.025 ? lastDirection : sensor.spin > 0.65 ? '鍋振り' :
+    Math.max(Math.abs(vertical.v), Math.abs(horizontal.v)) > 0.025 ? lastDirection : sensor.spin > 0.65 ? '鍋振り' :
     now - lastMove < 700 ? '直前 ' + lastDirection : '停止';
   $('marker').style.left = (50 - 50 * pose.t / SHIFT_MAX) + '%';
-  $('readout').textContent = state + '　高さ ' + signed(Math.round(-pose.t), 0) + ' px';
+  $('readout').textContent = state + '　前後 ' + signed(Math.round(pose.s), 0) + ' px　高さ ' + signed(Math.round(-pose.t), 0) + ' px';
   if (!fresh) {
     $('values').textContent = sensor ? 'センサー更新待ち' : 'センサー未受信・タッチ操作可';
     $('rates').textContent = '';
     $('axes').textContent = 'スマホを横に持ち、画面を自分に向けてください';
     return;
   }
-  $('values').textContent = '上下加速度 ' + signed(-sensor.my,2) + ' → 鍋への入力 ' + signed(-sensor.hy,2) +
-    ' m/s²　推定速度 ' + signed(-vertical.v,2) + ' m/s';
+  $('values').textContent = '鍋への加速度　前後 ' + signed(sensor.hx,2) + '　上下 ' + signed(-sensor.hy,2) + ' m/s²';
   const labels = ['α', 'β', 'γ'];
   const used = classic ? gcal.c : 2;
   $('rates').textContent = '角速度 ' + sensor.rates.map((v,i) => labels[i] + ' ' + signed(v,0)).join('　') +
@@ -460,8 +477,8 @@ function updateDebug(now) {
     (classic ? '' : ' → 鍋 ' + signed(pose.a * 180 / Math.PI) + '°') + '　回転 ' +
     (sensor.hasGyro ? signed(sensor.w * 180 / Math.PI,0) + '°/s' : 'なし');
 }
-// touch fallback: swipe up to flick the wok, drag vertically to lift it
-let anim = [], drag = null, dragLift = 0;
+// touch fallback: swipe up to flick the wok, drag in either direction to move it
+let anim = [], drag = null, dragSlide = 0, dragLift = 0;
 function toss(s = 1) {
   anim = [];
   const top = Math.min(TILT_MAX, 0.3 * s);
@@ -470,16 +487,18 @@ function toss(s = 1) {
 }
 addEventListener('pointerdown', e => {
   if (!playing || e.target?.closest?.('button, a')) return;
-  drag = { id: e.pointerId, y: e.clientY, t: performance.now(), tossed: false };
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), tossed: false };
 });
 addEventListener('pointermove', e => {
   if (!drag || e.pointerId !== drag.id || drag.tossed) return;
+  const dx = (drag.x - e.clientX) / (sc || 1);
+  dragSlide = Math.max(-SLIDE_MAX, Math.min(SLIDE_MAX, dx));
   const dy = (e.clientY - drag.y) / (sc || 1);
-  if (dy < -30 && performance.now()-drag.t < 180 && !(sensor?.hasGyro && performance.now()-sensor.t < 500)) {
-    drag.tossed = true; dragLift = 0; toss();
+  if (dy < -30 && -dy > Math.abs(dx) && performance.now()-drag.t < 180 && !(sensor?.hasGyro && performance.now()-sensor.t < 500)) {
+    drag.tossed = true; dragSlide = dragLift = 0; toss();
   } else dragLift = Math.max(-SHIFT_MAX, Math.min(SHIFT_MAX, dy));
 });
-function endDrag(e) { if (drag && e.pointerId === drag.id) { drag = null; dragLift = 0; } }
+function endDrag(e) { if (drag && e.pointerId === drag.id) { drag = null; dragSlide = dragLift = 0; } }
 addEventListener('pointerup', endDrag);
 addEventListener('pointercancel', endDrag);
 addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'ArrowUp') { toss(); e.preventDefault(); } });
@@ -488,7 +507,7 @@ async function askMotion() { try { if (typeof DeviceMotionEvent !== 'undefined' 
 // ---------- game ----------
 let playing = false, counting = false, tCount = 0, tEnd = 0, tosses = 0, air = false, flame = 0;
 function start() {
-  resetMotion(); resetLift(); drag = null; dragLift = 0;
+  resetMotion(); resetTravel(); drag = null; dragSlide = dragLift = 0;
   reset(); for (let i = 0; i < 240; i++) step(0, 0, 0, 0, 0, 0);
   tosses = 0; air = false; playing = false; cooking = false; counting = true; tCount = performance.now() + 3000;
   $('start').hidden = true; $('done').hidden = true; $('debugToggle').hidden = $('center').hidden = $('retry').hidden = false; showDebug(); $('count').hidden = false; $('count').textContent = '3';
@@ -496,7 +515,7 @@ function start() {
 }
 if (!classic) $('center').textContent = '基準リセット';
 $('center').addEventListener('click', () => {
-  resetLift();
+  resetTravel();
   if (!classic) {
     gyro.turn = gyro.quiet = 0;
     psi0 = null;
@@ -590,7 +609,7 @@ function draw() {
   ctx.restore();
 }
 
-let lift = 0;
+let shift = 0, lift = 0;
 let lastF = 0, acc = 0;
 function frame(now) {
   acc += lastF ? Math.min(0.1, (now - lastF) / 1000) : TICK; lastF = now;
@@ -604,20 +623,23 @@ function tick(now) {
   const live = sensor && now - sensor.t < 500;
   if (!live && $('sensor').dataset.on === '1') {
     $('sensor').dataset.on = '0'; $('sensor').textContent = 'タッチ操作';
-    $('hint').textContent = '上下ドラッグで移動・素早く上にスワイプしてあおる';
+    $('hint').textContent = '上下はそのまま、右ドラッグで前進、左で後退・上スワイプであおる';
   }
   if (live && (classic || sensor.hasGyro)) {
     anim = [];
     ta = sensor.a;
   } else if (anim.length) ta = anim.shift();
-  if (counting) { ta = lift = 0; psi0 = null; anim = []; }
+  if (counting) { ta = shift = lift = 0; psi0 = null; anim = []; }
   else {
     const rm = room(ta);
-    const target = Math.max(rm.tu, Math.min(rm.td, vertical.y + dragLift));
+    const side = Math.max(rm.sl, Math.min(rm.sr, horizontal.pos + dragSlide));
+    shift += (side - shift) * (1 - Math.exp(-TICK / 0.025));
+    shift = Math.max(rm.sl, Math.min(rm.sr, shift));
+    const target = Math.max(rm.tu, Math.min(rm.td, vertical.pos + dragLift));
     lift += (target - lift) * (1 - Math.exp(-TICK / 0.025));
     lift = Math.max(rm.tu, Math.min(rm.td, lift));
   }
-  const a0 = pose.a, s0 = 0, t0 = pose.t, a1 = ta, s1 = 0, t1 = lift;
+  const a0 = pose.a, s0 = pose.s, t0 = pose.t, a1 = ta, s1 = shift, t1 = lift;
   const dyn = Math.min(1, Math.abs(a1 - a0) * 8 + Math.hypot(s1 - s0, t1 - t0) / 6);
   flame += (dyn - flame) * 0.1;
   if (!counting) {

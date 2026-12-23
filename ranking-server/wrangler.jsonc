@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "wok-ranking",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "d1_databases": [
+    { "binding": "DB", "database_name": "wok-ranking", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+  "ratelimits": [
+    { "name": "LIMITER", "namespace_id": "71201", "simple": { "limit": 60, "period": 60 } }
+  ],
+  "vars": {
+    "ALLOWED_ORIGIN": "https://sleepytorajiro.github.io",
+    // Seconds that must pass between the start of a game and its result (3 s countdown + 30 s of play, less a margin).
+    "MIN_PLAY_SECONDS": "31"
+  }
+}

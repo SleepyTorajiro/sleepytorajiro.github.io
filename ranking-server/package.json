@@ -1,0 +1,18 @@
+{
+  "name": "wok-ranking",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler d1 migrations apply DB --local && wrangler dev",
+    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "test": "node --test"
+  },
+  "devDependencies": { "wrangler": "4.177.0" },
+  "cloudflare": {
+    "bindings": {
+      "DB": { "description": "ランキングの記録を保存するデータベースです。" },
+      "ADMIN_KEY": { "description": "記録を削除する管理画面（/admin）のパスワードです。12文字以上で自由に決めてください。" }
+    }
+  }
+}

@@ -78,16 +78,18 @@ h1{font:400 min(5.9vw,12.5vh,56px)/1.15 var(--sign);white-space:nowrap;text-shad
 #debugToggle::before{content:"";width:36px;height:22px;border-radius:11px;background:radial-gradient(circle at 11px 50%,var(--cream) 7.5px,#0000 8px),#ffffff3d}
 #debugToggle[aria-pressed=true]::before{background:radial-gradient(circle at 25px 50%,var(--ink) 7.5px,#0000 8px),var(--yolk)}
 
+.corner{position:absolute;top:var(--t);right:var(--r)}
+
 /* result */
 #done{position:fixed;inset:0;background:var(--red);overflow:hidden;display:grid;grid-template-columns:minmax(0,46fr) minmax(0,54fr);align-items:center;animation:up .45s cubic-bezier(.2,.9,.3,1)}
 @keyframes up{from{transform:translateY(100%)}}
 #done::after{content:"";position:absolute;left:0;right:0;bottom:0;height:16px;background:var(--dark) var(--raimon) 0 0/18px 16px repeat-x}
 #rays{position:absolute;left:73%;top:52%;width:200vmax;height:200vmax;margin:-100vmax;background:repeating-conic-gradient(#e85a2c 0 7.5deg,#0000 7.5deg 15deg)}
 #dish{position:relative;width:100%;height:100%;grid-column:2;grid-row:1}
-#sum{position:relative;grid-column:1;grid-row:1;padding:var(--t) 0 calc(var(--b) + 14px) max(28px,env(safe-area-inset-left,0px));display:grid;gap:min(3vh,14px)}
+#sum{position:relative;grid-column:1;grid-row:1;padding:var(--t) 0 calc(var(--b) + 14px) max(28px,env(safe-area-inset-left,0px));display:grid;gap:min(2.4vh,12px)}
 #title{font:400 min(5.4vw,13vh,52px)/1.15 var(--sign);white-space:nowrap;text-shadow:0 .07em 0 var(--dark)}
-#res{font-size:16px;line-height:1.1;display:flex;align-items:baseline;gap:10px}
-#res b{font:400 min(17vh,72px)/1 var(--sign);color:var(--yolk);text-shadow:0 .06em 0 var(--dark)}
+#res{font-size:15px;line-height:1.2}
+#res b{display:block;font:400 min(15vh,6.6vw,68px)/1.05 var(--sign);color:var(--yolk);text-shadow:0 .06em 0 var(--dark)}
 #sum .bar{height:14px;border-radius:7px;background:#5e140a}
 #detail{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px}
 #detail div{display:flex;gap:6px;align-items:baseline}
@@ -100,6 +102,34 @@ h1{font:400 min(5.9vw,12.5vh,56px)/1.15 var(--sign);white-space:nowrap;text-shad
 #paste img{display:block;width:auto;max-width:100%;height:auto;max-height:44vh;margin:0 auto;border-radius:8px;user-select:auto;-webkit-user-select:auto;-webkit-touch-callout:default}
 #paste p{margin:12px 0}
 #openX{background:var(--yolk)}
+
+#rank{border:0;padding:0;margin:0;width:100vw;height:100%;max-width:none;max-height:none;background:var(--jade);color:var(--cream)}
+#rank[open]{display:grid;grid-template-columns:minmax(0,34fr) minmax(0,66fr)}
+#side{background:var(--red);padding:var(--t) 18px var(--b) var(--l);display:flex;flex-direction:column;align-items:flex-start;gap:10px;overflow:auto}
+#side h2{font:400 min(4.2vw,34px)/1.2 var(--sign);white-space:nowrap;text-shadow:0 .07em 0 var(--dark)}
+#join{display:grid;gap:7px;width:100%}
+#join b{font:400 20px/1.2 var(--sign);color:var(--yolk)}
+#join label{font-size:14px}
+#join input{font:inherit;font-size:17px;width:100%;min-height:44px;border:0;border-radius:10px;padding:8px 12px;background:var(--cream);color:var(--ink);user-select:text;-webkit-user-select:text}
+#join input:focus-visible{outline:3px solid var(--yolk);outline-offset:2px}
+#join .main{font-size:18px;min-height:46px;padding:7px 18px 9px;margin-bottom:5px;justify-self:start}
+#join .main:disabled{opacity:.6}
+#rankNote{font-size:14px;white-space:pre-line}#rankNote:empty{display:none}
+#table{display:flex;flex-direction:column;padding:var(--t) var(--r) 0 18px;min-height:0}
+#tabs{display:flex;gap:8px;padding-bottom:10px}
+#tabs button{background:var(--deep);color:var(--cream);box-shadow:none;padding:8px 22px}
+#tabs #closeRank{margin-left:auto;background:var(--ink)}
+#tabs button[aria-pressed=true]{background:var(--yolk);color:var(--ink)}
+#list{flex:1;min-height:0;overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain;margin:0;padding:0 0 var(--b);list-style:none;font-variant-numeric:tabular-nums}
+#list li{display:grid;grid-template-columns:3.4em minmax(0,1fr) auto 3.4em;gap:10px;align-items:baseline;padding:7px 12px;border-radius:8px}
+#list li:nth-child(odd){background:#0a353266}
+#list li.me{background:var(--cream);color:var(--ink)}
+#list .no{font:400 17px/1.2 var(--sign)}
+#list li:not(.me) .no.top{color:var(--yolk)}
+#list .who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#list .pt{font:400 17px/1.2 var(--sign)}
+#list .n{text-align:right;font-size:14px}
+#list .empty{display:block;background:none}
 
 /* rotate */
 #turn{position:fixed;inset:0;z-index:5;background:var(--jade);display:grid;place-content:center;justify-items:center;gap:18px;padding:24px;text-align:center}
@@ -114,7 +144,7 @@ h1{font:400 min(5.9vw,12.5vh,56px)/1.15 var(--sign);white-space:nowrap;text-shad
 #meter{display:inline-block;vertical-align:middle;position:relative;width:18vw;height:7px;border-radius:5px;background:linear-gradient(to right,#67594c 49%,white 49% 51%,#67594c 51%);margin:0 6px}
 #marker{position:absolute;top:-2px;left:50%;width:11px;height:11px;border-radius:50%;transform:translateX(-50%);background:#62eac4}
 @media(max-height:350px){.main{min-height:48px;padding:8px 20px 10px;font-size:19px}#menu{gap:9px}#how svg{height:56px}}
-@media(max-width:620px){#hint{bottom:calc(var(--b) + 54px)}#gauge span+span,#lead{display:none}#how{gap:2px}#start .row{gap:6px}#debugToggle{padding:6px 0;gap:5px}#start .main{padding-inline:15px}}
+@media(max-width:620px){#hint{bottom:calc(var(--b) + 54px)}#gauge span+span,#lead{display:none}#how{gap:2px}#start .row{gap:6px}#debugToggle{padding:6px 0;gap:5px}#start .main{padding-inline:15px}#sum .row{gap:8px}#again,#share{padding-inline:14px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}#phone{transform:rotate(-90deg)}}
 </style>
 </head>
@@ -150,26 +180,44 @@ h1{font:400 min(5.9vw,12.5vh,56px)/1.15 var(--sign);white-space:nowrap;text-shad
     <li><svg viewBox="0 0 110 84" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="20" y="24" width="70" height="36" rx="7" fill="#fff4da"/><path d="M32 38a19 19 0 0 0 34 0z" fill="#24140f"/><path d="M65 39h15" stroke="#24140f" stroke-width="4"/><path d="M55 16V4M48 10l7-7 7 7M55 68v12M48 74l7 7 7-7" stroke="#ffc93c" stroke-width="5"/></svg>上下に動かす<br>鍋も上下</li>
     <li><svg viewBox="0 0 110 84" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="20" y="24" width="70" height="36" rx="7" fill="#fff4da"/><path d="M32 38a19 19 0 0 0 34 0z" fill="#24140f"/><path d="M65 39h15" stroke="#24140f" stroke-width="4"/><path d="M14 42H3M10 35l-7 7 7 7M96 42h11M100 35l7 7-7 7" stroke="#ffc93c" stroke-width="5"/></svg>左右に動かす<br>左で前進</li>
   </ul>
-  <p id="lead">画面を自分に向けて横に持ち、右端を握ります。</p>
+  <p id="lead">画面を自分に向け、右端を握ります。</p>
   <div class="row"><button class="main" id="go">火をつける</button><button id="debugToggle" aria-pressed="false">センサー値</button></div>
-</div></section>
+</div><button id="openRank" class="corner" hidden>ランキング</button></section>
 
 <section id="done" hidden>
   <div id="rays"></div>
   <canvas id="dish"></canvas>
   <div id="sum">
     <h2 id="title">パラパラ</h2>
-    <p id="res">ちょうど良い<b id="score">0%</b></p>
+    <p id="res">ちょうど良い<b id="score">0.00%</b></p>
     <div class="bar"><i class="good"></i><i class="raw"></i><i class="burnt"></i></div>
     <dl id="detail"></dl>
     <div class="row"><button class="main" id="again">もう一度</button><a class="btn" id="share" href="#" target="_blank" rel="noopener">Xでシェア</a></div>
   </div>
+  <button id="enter" class="corner" hidden>ランキング登録</button>
 </section>
 
 <dialog id="paste" aria-labelledby="pasteText">
   <img id="card" alt="結果の画像" width="1200" height="675">
   <p id="pasteText"></p>
   <div class="row"><a class="btn" id="openX" href="#" target="_blank" rel="noopener">Xを開く</a><a class="btn" id="save" href="#" download="chuka-nabe.png">画像を保存</a><button id="closePaste">閉じる</button></div>
+</dialog>
+
+<dialog id="rank" aria-labelledby="rankTitle">
+  <div id="side">
+    <h2 id="rankTitle">ランキング</h2>
+    <form id="join" hidden>
+      <p>今回 <b id="mine"></b></p>
+      <label for="name">名前（10文字まで）</label>
+      <input id="name" maxlength="20" autocomplete="nickname" enterkeyhint="done" required>
+      <button class="main" id="send">登録する</button>
+    </form>
+    <p id="rankNote" role="status"></p>
+  </div>
+  <div id="table">
+    <div id="tabs"><button id="tabToday" aria-pressed="true">今日</button><button id="tabAll" aria-pressed="false">歴代</button><button id="closeRank">閉じる</button></div>
+    <ol id="list"></ol>
+  </div>
 </dialog>
 
 <section id="turn" hidden>
@@ -687,7 +735,7 @@ addEventListener('pointermove', e => {
 function endDrag(e) { if (drag && e.pointerId === drag.id) { drag = null; dragSlide = dragLift = 0; } }
 addEventListener('pointerup', endDrag);
 addEventListener('pointercancel', endDrag);
-addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'ArrowUp') { toss(); e.preventDefault(); } });
+addEventListener('keydown', e => { if (!e.target?.closest?.('input, dialog') && (e.key === ' ' || e.key === 'ArrowUp')) { toss(); e.preventDefault(); } });
 async function askMotion() { try { if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) await DeviceMotionEvent.requestPermission(); } catch (_) {} }
 
 // ---------- game ----------
@@ -706,10 +754,11 @@ function showCook() {
   if (showCook.key === key) return;
   showCook.key = key;
   fillBar($('gauge'), d);
-  $('cook').textContent = `ちょうど ${d.good}%`;
+  $('cook').textContent = `ちょうど ${d.good.toFixed(2)}%`;
   $('keep').textContent = `焦げ ${d.burnt}%・鍋の中 ${Math.round(kept() * 100)}%`;
 }
 function start() {
+  openEntry();
   resetMotion(); resetTravel(); drag = null; dragSlide = dragLift = 0;
   reset(); for (let i = 0; i < 240; i++) step(0, 0, 0, 0, 0, 0);
   tosses = 0; air = false; playing = false; cooking = false; counting = true; tCount = performance.now() + 3000;
@@ -751,8 +800,9 @@ function doneness() {
     else if (heat[i] <= 0.8) good++;
     else burnt++;
   }
-  // A perfect score requires every grain to be cooked and still in the wok.
-  return { raw: Math.round(raw * 100 / N), good: Math.floor(good * 100 / N), burnt: Math.round(burnt * 100 / N) };
+  // Two decimals, rounded down. A perfect score requires every grain to be cooked and still in the wok.
+  return { raw: Math.round(raw * 100 / N), good: Math.floor(good * 10000 / N) / 100, burnt: Math.round(burnt * 100 / N),
+    grains: { good, raw, burnt, lost: N - good - raw - burnt, total: N } };
 }
 function resultTitle(remaining, { good, burnt, raw }, tossCount) {
   if (remaining < 60) return '床がチャーハン';
@@ -770,23 +820,24 @@ function finish() {
   playing = false; cooking = false; $('hud').hidden = $('tools').hidden = $('count').hidden = true; showDebug();
   const k = Math.round(kept() * 100), d = doneness();
   const t = resultTitle(k, d, tosses);
-  $('title').textContent = t; $('score').textContent = d.good + '%'; fillBar($('sum'), d);
+  $('title').textContent = t; $('score').textContent = d.good.toFixed(2) + '%'; fillBar($('sum'), d);
   const facts = [['あおり', tosses + '回'], ['焦げ', d.burnt + '%'], ['生焼け', d.raw + '%'], ['鍋の中', k + '%']];
   $('detail').innerHTML = facts.map(([n, v]) => `<div><dt>${n}</dt><dd>${v}</dd></div>`).join('');
   $('rays').hidden = d.good < 80;
-  post.text = `中華鍋を${tosses}回あおって、ちょうど良い焼き加減のご飯${d.good}%（焦げ${d.burnt}%）。称号「${t}」`;
+  post.text = `中華鍋を${tosses}回あおって、ちょうど良い焼き加減のご飯${d.good.toFixed(2)}%（焦げ${d.burnt}%）。称号「${t}」`;
   $('share').href = 'https://x.com/intent/post?text=' + encodeURIComponent(post.text) + '&url=' + encodeURIComponent(PAGE);
+  closeEntry({ ...d.grains, tosses }, d.good);
   $('done').hidden = false;
   paintDish();
   // Make the picture now: sharing has to follow the tap at once, with the file ready.
   post.file = null;
   const round = ++post.round;
-  const words = '中華鍋あおりちょうど良い%0123456789' + t + facts.flat().join('');
+  const words = '中華鍋あおりちょうど良い%.0123456789' + t + facts.flat().join('');
   const lettering = document.fonts?.load?.('40px "Dela Gothic One"', words).catch(() => {});
   setTimeout(async () => {
     await Promise.race([lettering, new Promise(done => setTimeout(done, 1500))]); // don't wait long on a slow line
     if (round !== post.round) return;
-    shareCard(t, d.good + '%', facts, d.good >= 80).toBlob(b => { if (b && round === post.round) post.file = new File([b], 'chuka-nabe.png', { type: 'image/png' }); }, 'image/png');
+    shareCard(t, d.good.toFixed(2) + '%', facts, d.good >= 80).toBlob(b => { if (b && round === post.round) post.file = new File([b], 'chuka-nabe.png', { type: 'image/png' }); }, 'image/png');
   }, 500);
 }
 // A link to X cannot carry a picture. Phones hand the file to the X app through the share sheet;
@@ -808,6 +859,88 @@ $('share').addEventListener('click', async e => {
   $('paste').showModal();
 });
 $('closePaste').addEventListener('click', () => $('paste').close());
+
+// ---------- ranking ----------
+// The address of the server in /ranking-server. While it is empty the ranking stays hidden.
+const RANKING_API = '';
+const entry = { token: null, result: null, sent: false, period: 'today', load: 0 };
+const player = (() => {
+  let id = null;
+  try { id = localStorage.getItem('wok-player'); } catch (_) {}
+  if (!id && crypto.getRandomValues) {
+    const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128;
+    id = [...b].map(v => v.toString(16).padStart(2, '0')).join('').replace(/(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
+    try { localStorage.setItem('wok-player', id); } catch (_) {}
+  }
+  return id;
+})();
+async function api(path, body) {
+  let res, data;
+  try {
+    res = await fetch(RANKING_API + path, { method: body ? 'POST' : 'GET', headers: body ? { 'content-type': 'application/json' } : { 'x-player': player }, body: body && JSON.stringify({ player, ...body }), signal: AbortSignal.timeout?.(10000) });
+    data = await res.json();
+  } catch (_) { throw Error('ランキングに接続できませんでした。通信を確認して、もう一度お試しください。'); }
+  if (!res.ok) throw Error(data.error || 'ランキングに接続できませんでした。');
+  return data;
+}
+function openEntry() { // the server notes when the game began; play never waits for it
+  entry.result = null; entry.sent = false; entry.token = null;
+  if (RANKING_API) { const t = entry.token = api('/start', {}).then(r => r.token); t.catch(() => {}); }
+}
+function closeEntry(result, good) {
+  entry.result = result;
+  $('mine').textContent = good.toFixed(2) + '%';
+  $('enter').hidden = !RANKING_API; $('enter').textContent = 'ランキング登録';
+}
+function showRanking() {
+  $('join').hidden = !entry.result || entry.sent || $('done').hidden;
+  $('rankNote').textContent = '';
+  if (!$('rank').open) $('rank').showModal();
+  loadRanking();
+}
+async function loadRanking(period = entry.period) {
+  entry.period = period;
+  $('tabToday').setAttribute('aria-pressed', String(period === 'today')); $('tabAll').setAttribute('aria-pressed', String(period === 'all'));
+  const turn = ++entry.load, list = $('list');
+  const line = (cls, text) => { const e = document.createElement('span'); e.className = cls; e.textContent = text; return e; };
+  const note = text => { const li = document.createElement('li'); li.className = 'empty'; li.textContent = text; list.replaceChildren(li); };
+  const item = (r, mine) => {
+    const li = document.createElement('li'); if (mine) li.className = 'me';
+    li.append(line(r.rank <= 3 ? 'no top' : 'no', r.rank + '位'), line('who', r.name), line('pt', (r.score / 100).toFixed(2) + '%'), line('n', r.tosses + '回'));
+    return li;
+  };
+  note('読み込み中です。');
+  try {
+    const { rows, me } = await api('/ranking?period=' + period);
+    if (turn !== entry.load) return;
+    if (!rows.length) return note('まだ記録がありません。最初の1人になれます。');
+    list.replaceChildren(...rows.map(r => item(r, r.me)));
+    if (me && !rows.some(r => r.me)) list.prepend(item(me, true)); // outside the top: show the player's own line first
+    list.scrollTop = 0; list.querySelector('.me')?.scrollIntoView({ block: 'center' });
+  } catch (err) { if (turn === entry.load) note(err.message); }
+}
+$('enter').addEventListener('click', showRanking);
+$('openRank').addEventListener('click', showRanking);
+$('openRank').hidden = !RANKING_API;
+$('closeRank').addEventListener('click', () => $('rank').close());
+$('tabToday').addEventListener('click', () => loadRanking('today'));
+$('tabAll').addEventListener('click', () => loadRanking('all'));
+try { $('name').value = localStorage.getItem('wok-name') || ''; } catch (_) {}
+$('join').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('name').value.trim(), round = entry.result, note = $('rankNote');
+  if (!name || !round || $('send').disabled) return;
+  $('send').disabled = true; note.textContent = '登録しています。';
+  try {
+    const token = await entry.token;
+    const { ranks, improved } = await api('/register', { name, token, result: round });
+    entry.sent = true; $('join').hidden = true; $('enter').textContent = 'ランキング';
+    try { localStorage.setItem('wok-name', name); } catch (_) {}
+    note.textContent = improved ? `登録しました。\n今日${ranks.today}位、歴代${ranks.all}位です。` : '登録しました。順位は、これまでの良いほうの記録のままです。';
+    $('name').blur(); loadRanking();
+  } catch (err) { note.textContent = err.message; }
+  $('send').disabled = false;
+});
 
 // ---------- drawing ----------
 const cv = $('stage'), ctx = cv.getContext('2d');
@@ -1171,7 +1304,7 @@ function shareCard(title, score, facts, bright) {
   let size = 84; g.font = `400 ${size}px ${sign}`; size = Math.min(size, size * 500 / g.measureText(title).width);
   write(title, 56, 226, size, '#fff4da', true);
   write('ちょうど良い', 60, 306, 30, '#fff4da');
-  write(score, 52, 448, 142, '#ffc93c', true);
+  g.font = `400 142px ${sign}`; write(score, 54, 440, Math.min(142, 142 * 520 / g.measureText(score).width), '#ffc93c', true);
   facts.forEach(([n, v], i) => {
     const px = 60 + (i % 2) * 235, py = 520 + (i >> 1) * 54;
     write(n, px, py, 25, '#fff4da'); const w = g.measureText(n).width; write(v, px + w + 14, py, 35, '#fff4da');

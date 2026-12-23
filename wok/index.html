@@ -71,7 +71,7 @@ button:focus-visible,.btn:focus-visible{outline:3px solid var(--ink);outline-off
 // ?mode=classic retains the first grip-pivot tilt filter for comparison.
 const classic = new URLSearchParams(window.location?.search).get('mode') === 'classic';
 const W = classic ? 640 : 712, H = 360;
-const G = 0.14;                       // gravity in px per substep^2 (2 substeps per frame)
+const G = 0.17;                       // gravity in px per substep^2 (2 substeps per frame)
 const N = 230, r = 3.3, D = r * 2;
 // the wok at rest; it is drawn and collided in its own frame, then turned and slid by the pose below
 const wok = { cx: 330, cy: 80, R: 170, rimY: 180, lipY: 150 }; // rimY: the rim on the handle side; lipY: the far side curls up higher, like a real wok
@@ -86,7 +86,6 @@ const LIFT_GAIN = 1000; // pixels per metre of vertical travel
 const STOVE_Y = H - 60;
 const UP_MAX = 6, SIDE_MAX = 2.5;      // px per substep: the fastest the rice can fly up and sideways
 const PAN_FRICTION = 0.15;             // Coulomb friction coefficient between rice and wok
-const LAUNCH = 2.2;                   // flick and stop: the rice flies off at this many times the wok's top speed in the swing
 const STICKY = 0.45;                  // raw rice is sticky and clumps; it loosens up as it cooks, fully separate at this heat
 const TICK = 1 / 60;                  // physics runs at 60 steps a second on any screen (60, 90, 120 Hz)
 function limit(t, lim) { // follows the hand 1:1, and only eases off near the edge of the screen
@@ -121,78 +120,100 @@ const x = new Float32Array(N), y = new Float32Array(N), vx = new Float32Array(N)
 const lost = new Uint8Array(N), col = new Uint8Array(N), ang = new Float32Array(N), heat = new Float32Array(N);
 const HEAT = 1 / 2000;                // heat gained per substep while touching the hot bottom (1 = burnt)
 let cooking = false;
-const head = new Int32Array(GX * GY), nxt = new Int32Array(N), stk = new Float32Array(N), vtop = new Float32Array(N), ox0 = new Float32Array(N), oy0 = new Float32Array(N);
-const PBD = 0;                        // 1: speed from actual movement (see the end of step)
-const RESTITUTION = 0.15, GRAIN_FRICTION = 0.06;
-const prevP = { a: 0, s: 0, t: 0 }; // the wok's pose one substep earlier, to know how fast it was moving before
+const head = new Int32Array(GX * GY), nxt = new Int32Array(N), stk = new Float32Array(N);
+const ROLL_RESISTANCE = 0.1;
+const x0 = new Float32Array(N), y0 = new Float32Array(N);
+// Damp residual speed in a compressed pile. Never add speed from overlap correction.
+function limitResidual(v, delta) {
+  const supported = v > 0 ? Math.max(0, Math.min(v, delta)) : Math.min(0, Math.max(v, delta));
+  return v + 0.25 * (supported - v);
+}
+const spin = new Float32Array(N); // angular speed in radians per substep
+const GRAIN_FRICTION = 0.06, CONTACT_PASSES = 3;
 function reset() {
-  pose.a = 0; pose.s = 0; pose.t = 0; prevP.a = 0; prevP.s = 0; prevP.t = 0;
+  pose.a = 0; pose.s = 0; pose.t = 0;
   let k = 0;
   for (let yy = wok.cy + wok.R - r - 2; k < N; yy -= D * 0.95)
     for (let xx = r; xx < W && k < N; xx += D * 0.95) {
       const dx = xx - wok.cx, dy = yy - wok.cy;
       if (Math.hypot(dx, dy) < wok.R - r - 1 && yy > wok.rimY - 60) {
-        x[k] = xx + Math.random(); y[k] = yy; vx[k] = vy[k] = 0; vtop[k] = 0; lost[k] = 0; ang[k] = Math.random() * 3; heat[k] = 0;
+        x[k] = xx + Math.random(); y[k] = yy; vx[k] = vy[k] = 0; spin[k] = 0; lost[k] = 0; ang[k] = Math.random() * 3; heat[k] = 0;
         const q = Math.random(); col[k] = q < 0.72 ? 0 : q < 0.87 ? 1 : q < 0.94 ? 2 : 3; k++;
       }
     }
 }
 reset();
 
-// One substep. The wok moves from pose (a0, s0, t0) to (a1, s1, t1); the rice only feels gravity and the wok's walls.
-// A grain touching the wall is carried with the wall's own speed, so when the wok stops sharply the rice keeps going.
+// Integrate once, then propagate the moving wall's impulse through the pile.
 function step(a0, s0, t0, a1, s1, t1) {
   const c1 = Math.cos(a1), sn1 = Math.sin(a1);
-  for (let i = 0; i < N; i++) { stk[i] = Math.max(0, 1 - heat[i] / STICKY); ox0[i] = x[i]; oy0[i] = y[i]; }
   for (let i = 0; i < N; i++) {
+    stk[i] = Math.max(0, 1 - heat[i] / STICKY);
+    x0[i] = x[i]; y0[i] = y[i];
+    ang[i] += spin[i];
+    spin[i] *= 0.997;
     vy[i] += G; vx[i] *= 0.997; vy[i] *= 0.997;
     const sp = vx[i] * vx[i] + vy[i] * vy[i]; if (sp > 196) { const f = 14 / Math.sqrt(sp); vx[i] *= f; vy[i] *= f; }
     if (!lost[i]) { // easy mode: a hard flick can't throw the rice out of reach
       if (vy[i] < -UP_MAX) vy[i] = -UP_MAX;
       if (vx[i] > SIDE_MAX) vx[i] = SIDE_MAX; else if (vx[i] < -SIDE_MAX) vx[i] = -SIDE_MAX;
     }
-    const px = x[i], py = y[i]; x[i] += vx[i]; y[i] += vy[i];
-    if (lost[i]) continue;
-    const [lx, ly] = toLocal(x[i], y[i], a1, s1, t1);
-    const dx = lx - wok.cx, dy = ly - wok.cy, d = Math.hypot(dx, dy);
-    const rim = rimAt(lx);
-    if (ly > rim && d > wok.R - r) {
-      const [, ply] = toLocal(px, py, a0, s0, t0);
-      if (ply <= rim && d > wok.R - r * 0.5) { lost[i] = 1; continue; } // came down outside the rim
-      const nlx = dx / d, nly = dy / d, sx = wok.cx + nlx * (wok.R - r), sy = wok.cy + nly * (wok.R - r);
-      const [wx1, wy1] = toWorld(sx, sy, a1, s1, t1), [wx0, wy0] = toWorld(sx, sy, a0, s0, t0);
-      x[i] = wx1; y[i] = wy1;
-      const wvx = wx1 - wx0, wvy = wy1 - wy0;            // the wall's speed at that spot
-      const nx = nlx * c1 - nly * sn1, ny = nlx * sn1 + nly * c1; // the wall's outward normal on screen
-      // the wok stopping: the rice keeps the speed it had (that alone throws it), plus a boost so a flick-and-stop really tosses
-      const inNow = -(wvx * nx + wvy * ny); // how fast the wall is pushing into the rice here
-      let rx = vx[i] - wvx, ry = vy[i] - wvy;
-      const vn = rx * nx + ry * ny;
-      if (vn > 0) {
-        const normalImpulse = 1.15 * vn;
-        rx -= normalImpulse * nx;
-        ry -= normalImpulse * ny;
-        // Oppose sliding relative to the moving pan without reversing it.
-        const tangent = -rx * ny + ry * nx;
-        const cap = PAN_FRICTION * normalImpulse;
-        const friction = Math.max(-cap, Math.min(cap, tangent));
-        rx += friction * ny;
-        ry -= friction * nx;
-      }
-      rx *= 0.96; ry *= 0.96; // existing contact damping
-      vx[i] = wvx + rx; vy[i] = wvy + ry;
-      // remember the swing's top speed; once the wok slows to half of it, the rice flies off with that speed
-      if (inNow > vtop[i]) vtop[i] = inNow; else vtop[i] *= 0.995;
-      if (vtop[i] > 0.8 && inNow < vtop[i] * 0.5) {
-        const want = LAUNCH * vtop[i], have = -(vx[i] * nx + vy[i] * ny);
-        if (want > have) { vx[i] -= (want - have) * nx; vy[i] -= (want - have) * ny; }
-        vtop[i] = 0;
-      }
-      if (cooking) heat[i] = Math.min(1.3, heat[i] + HEAT * (0.3 + 0.7 * Math.max(0, nly))); // hottest at the bottom
-    }
+    x[i] += vx[i]; y[i] += vy[i];
   }
-  prevP.a = a0; prevP.s = s0; prevP.t = t0;
-  // grain collisions
+  for (let pass = 0; pass < CONTACT_PASSES; pass++) {
+    for (let i = 0; i < N; i++) {
+      if (lost[i]) continue;
+      const [lx, ly] = toLocal(x[i], y[i], a1, s1, t1);
+      const rim = rimAt(lx);
+      if (ly <= rim) continue;
+      const dx = lx - wok.cx, dy = ly - wok.cy, d = Math.hypot(dx, dy);
+      if (d <= wok.R - r) continue;
+      if (pass === 0 && d > wok.R - r * 0.5 &&
+          toLocal(x[i] - vx[i], y[i] - vy[i], a0, s0, t0)[1] <= rim) {
+        lost[i] = 1;
+        continue;
+      }
+      const nx = (dx * c1 - dy * sn1) / d, ny = (dx * sn1 + dy * c1) / d;
+      const depth = d - (wok.R - r);
+      x[i] -= depth * nx; y[i] -= depth * ny;
+      // Use the metal's velocity at the contact point, including handle rotation.
+      const sx = wok.cx + wok.R * dx / d, sy = wok.cy + wok.R * dy / d;
+      const [wx1, wy1] = toWorld(sx, sy, a1, s1, t1), [wx0, wy0] = toWorld(sx, sy, a0, s0, t0);
+      const rx = vx[i] - (wx1 - wx0), ry = vy[i] - (wy1 - wy0);
+      const vn = rx * nx + ry * ny;
+      // Cancel only closing motion. A receding pan cannot pull the rice back.
+      if (vn > 0) {
+        const slip = -rx * ny + ry * nx + r * spin[i];
+        const cap = PAN_FRICTION * vn;
+        // Unit-mass disks, I = r²/2. Tangential inverse mass is 3 per disk.
+        const friction = Math.max(-cap, Math.min(cap, slip / 3));
+        vx[i] += -vn * nx + friction * ny;
+        vy[i] += -vn * ny - friction * nx;
+        spin[i] -= 2 * friction / r;
+        const roll = 2 * ROLL_RESISTANCE * vn / r;
+        spin[i] -= Math.max(-roll, Math.min(roll, spin[i] - (a1 - a0)));
+      }
+      if (pass === 0 && cooking) heat[i] = Math.min(1.3, heat[i] + HEAT * (0.3 + 0.7 * Math.max(0, dy / d)));
+    }
+    solveGrains(pass === 0);
+  }
+  // floor and walls for spilled rice
+  for (let i = 0; i < N; i++) {
+    if (!lost[i]) {
+      const dx = x[i] - x0[i], dy = y[i] - y0[i];
+      if (dx * dx + dy * dy < G * G) {
+        vx[i] = limitResidual(vx[i], dx);
+        vy[i] = limitResidual(vy[i], dy);
+        spin[i] *= 0.75;
+      }
+    }
+    if (x[i] < r) { x[i] = r; vx[i] = 0; } else if (x[i] > W - r) { x[i] = W - r; vx[i] = 0; }
+    if (y[i] > H - 16) { y[i] = H - 16; vy[i] = 0; vx[i] *= 0.8; }
+    if (y[i] < -300) { y[i] = -300; vy[i] = 0; }
+  }
+}
+
+function solveGrains(applyCohesion) {
   head.fill(-1);
   for (let i = 0; i < N; i++) {
     const cx = Math.min(GX - 1, Math.max(0, (x[i] / CELL) | 0)), cy = Math.min(GY - 1, Math.max(0, (y[i] / CELL) | 0));
@@ -210,17 +231,20 @@ function step(a0, s0, t0, a1, s1, t1) {
           const rv = (vx[j] - vx[i]) * nx + (vy[j] - vy[i]) * ny;
           if (rv < 0) {
             // Equal masses: dissipate normal impact but allow layers to shear.
-            const bounce = RESTITUTION * Math.min(1, -rv / 0.75);
-            const impulse = -0.5 * (1 + bounce) * rv;
-            const slip = (vy[j] - vy[i]) * nx - (vx[j] - vx[i]) * ny;
+            const impulse = -0.5 * rv;
+            const slip = (vy[j] - vy[i]) * nx - (vx[j] - vx[i]) * ny - r * (spin[i] + spin[j]);
             const cap = GRAIN_FRICTION * impulse;
-            const friction = Math.max(-cap, Math.min(cap, slip * 0.5));
+            const friction = Math.max(-cap, Math.min(cap, slip / 6));
             const ix = nx * impulse + ny * friction, iy = ny * impulse - nx * friction;
             vx[i] -= ix; vy[i] -= iy; vx[j] += ix; vy[j] += iy;
+            spin[i] += 2 * friction / r; spin[j] += 2 * friction / r;
+            const roll = 2 * ROLL_RESISTANCE * impulse / r;
+            const torque = Math.max(-roll, Math.min(roll, (spin[i] - spin[j]) * 0.5));
+            spin[i] -= torque; spin[j] += torque;
           }
         }
         const st = Math.min(stk[i], stk[j]);
-        if (st > 0 && d2 < STICK_R * STICK_R && d2 > D * D) {
+        if (applyCohesion && st > 0 && d2 < STICK_R * STICK_R && d2 > D * D) {
           const d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
           // Weak cohesion breaks when separating rapidly. No tangential glue.
           const opening = (vx[j] - vx[i]) * nx + (vy[j] - vy[i]) * ny;
@@ -231,15 +255,6 @@ function step(a0, s0, t0, a1, s1, t1) {
         }
       }
     }
-  }
-  // floor and walls for spilled rice
-  for (let i = 0; i < N; i++) {
-    if (x[i] < r) { x[i] = r; vx[i] *= -0.3; } else if (x[i] > W - r) { x[i] = W - r; vx[i] *= -0.3; }
-    if (y[i] > H - 16) { y[i] = H - 16; vy[i] *= -0.2; vx[i] *= 0.8; }
-    if (y[i] < -300) { y[i] = -300; vy[i] = 0; }
-    // the rice's speed is how far it really moved this substep, pushes from the pan and its neighbours included,
-    // so the whole pile rides with the wok and keeps going when the wok stops
-    if (!lost[i]) { vx[i] = vx[i] * (1 - PBD) + (x[i] - ox0[i]) * PBD; vy[i] = vy[i] * (1 - PBD) + (y[i] - oy0[i]) * PBD; }
   }
 }
 

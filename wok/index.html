@@ -124,7 +124,7 @@ function room(a) {
 // ---------- particles ----------
 const x = new Float32Array(N), y = new Float32Array(N), vx = new Float32Array(N), vy = new Float32Array(N);
 const lost = new Uint8Array(N), col = new Uint8Array(N), ang = new Float32Array(N), heat = new Float32Array(N);
-const HEAT = 1 / 2000;                // heat gained per substep while touching the hot bottom (1 = burnt)
+const HEAT = 0.0006;                  // Heat per substep at the bottom of the wok
 let cooking = false;
 const head = new Int32Array(GX * GY), nxt = new Int32Array(N), stk = new Float32Array(N);
 const ROLL_RESISTANCE = 0.1;

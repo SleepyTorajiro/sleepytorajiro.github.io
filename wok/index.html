@@ -619,10 +619,10 @@ function resultTitle(remaining, { good, burnt, raw }, tossCount) {
   if (burnt >= 30) return '真っ黒チャーハン';
   if (raw >= 50) return '生焼けチャーハン';
   if (tossCount >= 20) {
-    if (good >= 95) return 'チャーハンの神様';
+    if (good >= 95) return 'チャーハン神';
     if (good >= 90) return 'チャーハン王';
-    if (good >= 80) return '鍋振り名人';
-    if (good >= 70) return '中華の鉄人';
+    if (good >= 80) return '中華の鉄人';
+    if (good >= 70) return '鍋振り名人';
   }
   return good >= 50 ? 'パラパラ' : 'まだら焼き';
 }

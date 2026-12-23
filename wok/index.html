@@ -79,7 +79,7 @@ const ARC0 = Math.asin((wok.rimY - wok.cy) / wok.R), ARC1 = Math.PI - Math.asin(
 const rimAt = lx => lx < wok.cx ? wok.lipY : wok.rimY;
 const GRIP = { x: 540, y: 176 };
 const PIV = GRIP; // the renderer and the collision solver rotate around the same hand
-const TILT_MAX = 0.35, TILT_MIN = -0.35; // keep the far lip on screen with the longer lever
+const TILT_MAX = Math.PI / 6, TILT_MIN = -TILT_MAX; // ±30 degrees
 const SLIDE_MAX = 140, SLIDE_GAIN = 1450;
 const SHIFT_MAX = 60;                 // px: the farthest the wok moves up and down
 const LIFT_GAIN = 1000; // pixels per metre of vertical travel

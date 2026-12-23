@@ -52,11 +52,11 @@ button:focus-visible,.btn:focus-visible{outline:3px solid var(--ink);outline-off
   <div id="rates"></div>
 </div>
 <div id="count" hidden>3</div>
-<p id="hint">上下はそのまま、右ドラッグで前進、左で後退・上スワイプであおる</p>
+<p id="hint">上下はそのまま、左ドラッグで前進、右で後退・上スワイプであおる</p>
 <section class="card" id="turn" hidden><div><h2>横向きにしてください</h2><p>中華鍋は横持ちで遊びます。画面の自動回転がオフなら、オンにしてください。</p></div></section>
 <section class="card" id="start"><div>
 <h2>チャーハンをあおれ</h2>
-<p>画面を自分に向けて横持ちし、右端を握ります。カウント中は水平に。左端を上げてあおり、両端で上下移動。スマホを右へ動かすと前進（←）、左で後退（→）。</p>
+<p>画面を自分に向けて横持ちし、右端を握ります。カウント中は水平に。左端を上げてあおり、両端で上下移動。スマホを左へ動かすと前進（←）、右で後退（→）。</p>
 <button id="go">火をつける</button>
 </div></section>
 <section class="card" id="done" hidden><div>
@@ -394,9 +394,9 @@ addEventListener('devicemotion', e => {
   // Classic retains its original continuous prediction.
   const ahead = classic ? turn - Math.max(-0.035, Math.min(0.035, w * LOOKAHEAD)) : gyroTarget(turn, w, gyroDt);
   // Reject rotational shocks at the start and end of a flick.
-  // Positive screen-right hand acceleration pushes the wok left. Suppress
+  // Move the wok in the same direction as the hand. Suppress
   // the centripetal acceleration of a rapid wrist flick before integration.
-  const hx = motion ? (slideBias - motion.mx) * steady * steady : 0;
+  const hx = motion ? (motion.mx - slideBias) * steady * steady : 0;
   const hy = motion ? (my - liftBias) * steady * steady : 0;
   if (playing) {
     if (!motion || dt > 0.08 || dt <= 0) { stopTravel(vertical); stopTravel(horizontal); }
@@ -419,7 +419,7 @@ addEventListener('devicemotion', e => {
   if ($('sensor').dataset.on !== '1') {
     $('sensor').dataset.on = '1'; sens.t = now; sens.n = 0;
     $('sensor').textContent = classic ? '初回設定' : hasGyro ? '鍋振り：ジャイロ' : '鍋振り：スワイプ';
-    $('hint').textContent = !classic && !hasGyro ? '上にスワイプしてあおる' : '左端を上げてあおる・上下移動・右に動かして前進、左で後退';
+    $('hint').textContent = !classic && !hasGyro ? '上にスワイプしてあおる' : '左端を上げてあおる・上下移動・左に動かして前進、右で後退';
   }
 });
 // The gyro's turn in the screen plane. By the spec it is rotationRate.gamma in deg/s, but phones differ
@@ -491,7 +491,7 @@ addEventListener('pointerdown', e => {
 });
 addEventListener('pointermove', e => {
   if (!drag || e.pointerId !== drag.id || drag.tossed) return;
-  const dx = (drag.x - e.clientX) / (sc || 1);
+  const dx = (e.clientX - drag.x) / (sc || 1);
   dragSlide = Math.max(-SLIDE_MAX, Math.min(SLIDE_MAX, dx));
   const dy = (e.clientY - drag.y) / (sc || 1);
   if (dy < -30 && -dy > Math.abs(dx) && performance.now()-drag.t < 180 && !(sensor?.hasGyro && performance.now()-sensor.t < 500)) {
@@ -623,7 +623,7 @@ function tick(now) {
   const live = sensor && now - sensor.t < 500;
   if (!live && $('sensor').dataset.on === '1') {
     $('sensor').dataset.on = '0'; $('sensor').textContent = 'タッチ操作';
-    $('hint').textContent = '上下はそのまま、右ドラッグで前進、左で後退・上スワイプであおる';
+    $('hint').textContent = '上下はそのまま、左ドラッグで前進、右で後退・上スワイプであおる';
   }
   if (live && (classic || sensor.hasGyro)) {
     anim = [];

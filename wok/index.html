@@ -2,70 +2,170 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>中華鍋あおり</title>
-<meta name="claude:search" content="スマホを中華鍋の柄に見立て、手首の振りと上下の動きに合わせて画面の鍋が動き、チャーハンの米粒が宙を舞う物理ゲームの試作。焼き加減とあおった回数を競う。料理、チャーハン、鍋振り。">
+<meta name="claude:search" content="スマホを中華鍋の柄に見立て、手首の振りと上下の動きに合わせて画面の鍋が動き、チャーハンの米粒が宙を舞う物理ゲーム。30秒で焼き加減とあおった回数を競う。翡翠色のタイルの町中華の厨房、朱色の看板、最後に自分の焼いたチャーハンが皿に盛られる。料理、チャーハン、鍋振り。">
+<meta name="description" content="スマホを振って中華鍋をあおる、30秒のチャーハンゲーム。">
+<meta name="theme-color" content="#0f4e48">
+<meta property="og:title" content="中華鍋あおり">
+<meta property="og:description" content="スマホを振って中華鍋をあおる、30秒のチャーハンゲーム。">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://sleepytorajiro.github.io/wok/">
+<meta property="og:image" content="https://sleepytorajiro.github.io/wok/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@700&display=swap" media="print" onload="this.media='all'">
 <style>
-:root{--bg:#17100c;--ink:#fff3e6;--sub:#c9b39c;--acc:#ff7a1a}
+:root{color-scheme:dark;--jade:#0f4e48;--deep:#0a3532;--red:#d5371f;--dark:#94200f;--yolk:#ffc93c;--cream:#fff4da;--ink:#24140f;--burnt:#3a2117;
+--sign:"Dela Gothic One","Hiragino Kaku Gothic StdN","Hiragino Sans","Noto Sans JP",sans-serif;
+--l:max(16px,env(safe-area-inset-left,0px));--r:max(16px,env(safe-area-inset-right,0px));--t:max(12px,env(safe-area-inset-top,0px));--b:max(12px,env(safe-area-inset-bottom,0px));
+--raimon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='16'%3E%3Cpath d='M0 14.5H16.5V1.5H3.5V10.5H12V5.5H7.5' fill='none' stroke='%23ffc93c' stroke-width='1.8'/%3E%3C/svg%3E")}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hiragino Maru Gothic ProN","M PLUS Rounded 1c",system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+body{margin:0;background:var(--jade);color:var(--cream);font:700 15px/1.5 "M PLUS Rounded 1c","Hiragino Maru Gothic ProN",system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 #stage{position:fixed;inset:0;width:100%;height:100%;display:block}
-header{position:fixed;top:0;left:0;right:0;padding:12px 16px;display:flex;justify-content:space-between;gap:12px;pointer-events:none}
-h1{margin:0;font-size:20px;line-height:1.2}
-#hud{text-align:right;font-variant-numeric:tabular-nums;color:var(--sub);font-size:14px}
-#hud b{display:block;font-size:26px;color:var(--ink);line-height:1.1}
-#retry,#center,#debugToggle{position:fixed;left:12px;top:44px;padding:6px 14px;min-height:36px;font-size:14px;background:#ffffff22;color:var(--ink)}
-#center{left:118px}
-#debugToggle{left:236px}
-#debugToggle[aria-pressed=true]{background:#ffc766;color:#271805}
+#wall{position:fixed;top:0;left:0;height:100%;transform-origin:0 0}
+h1,h2,p,dl,dd{margin:0}
+svg{display:block}
+
+button,.btn{font:inherit;color:var(--ink);background:var(--cream);border:0;border-radius:12px;min-height:44px;padding:8px 16px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;box-shadow:0 4px 0 #0006;white-space:nowrap}
+button:active,.btn:active{transform:translateY(3px);box-shadow:0 1px 0 #0006}
+button:focus-visible,.btn:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.main{font:400 21px/1.2 var(--sign);background:var(--yolk);min-height:54px;padding:10px 26px 12px;border-radius:14px;box-shadow:0 5px 0 #a8660a}
+.main:active{box-shadow:0 2px 0 #a8660a}
+
+/* play */
+#hud{position:fixed;top:var(--t);left:var(--l);right:var(--r);display:flex;align-items:flex-start;gap:10px;pointer-events:none;font-variant-numeric:tabular-nums}
+.tag{flex:none;border-radius:10px;padding:5px 12px 7px;display:flex;align-items:baseline;gap:6px;font-size:13px;line-height:1.2;box-shadow:0 4px 0 #0005}
+.tag b{font:400 28px/1.1 var(--sign);display:inline-block;text-align:right}
+#clock{background:var(--cream);color:var(--ink)}#clock b{width:3.1em;font-size:28px}
+#clock.last{background:var(--red);color:#fff}
+#tally{background:var(--red);color:var(--cream)}#tally b{min-width:1.75em}
+#tally b.hit{animation:hit .32s ease-out}
+@keyframes hit{0%{transform:scale(1)}30%{transform:scale(1.5) rotate(-6deg);color:var(--yolk)}100%{transform:scale(1)}}
+#gauge{flex:0 1 min(310px,37vw);background:#0a3532e0;border-radius:10px;padding:6px 12px 7px;box-shadow:0 4px 0 #0004}
+#gauge p{display:flex;justify-content:space-between;gap:10px;font-size:13px;line-height:1.25;margin-bottom:5px;white-space:nowrap}
+.bar{position:relative;height:12px;border-radius:6px;overflow:hidden;background:#06201e;display:flex}
+.bar i{flex:none;height:100%;width:0}
+.good{background:var(--yolk)}.raw{background:#fff4da66}.burnt{background:var(--burnt)}
+.bar u{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#24140f}
+#tools{position:fixed;left:var(--l);bottom:var(--b);display:flex;gap:10px}
+#tools button{font-size:13px;padding:6px 14px 6px 11px;background:#24140fd9;color:var(--cream)}
+.dbg #tools{bottom:calc(98px + env(safe-area-inset-bottom,0px))}
+#hint{position:fixed;right:var(--r);bottom:calc(var(--b) + 3px);background:#24140fd9;border-radius:10px;padding:7px 16px;font-size:14px;pointer-events:none;transition:opacity .5s;white-space:nowrap}
+#hint.off{opacity:0}
+#count{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}
+#num{font:400 min(25vh,112px)/1 var(--sign);color:var(--cream);width:1.55em;height:1.55em;border-radius:50%;background:var(--red);display:grid;place-items:center;padding-bottom:.08em;box-shadow:0 0 0 6px var(--yolk),0 12px 0 6px #0005}
+#num.pop{animation:pop .34s cubic-bezier(.2,1.5,.5,1)}
+#num.go{width:auto;height:auto;border-radius:18px;padding:.12em .4em .2em;font-size:min(21vh,92px);transform:rotate(-4deg)}
+#num.go.pop{animation:popgo .34s cubic-bezier(.2,1.5,.5,1)}
+@keyframes pop{from{transform:scale(1.7);opacity:0}}
+@keyframes popgo{from{transform:rotate(-4deg) scale(1.7);opacity:0}}
+
+/* title */
+#start{position:fixed;inset:0;background:linear-gradient(90deg,#0a3532 32%,#0a353200 60%);display:flex;align-items:center;padding:var(--t) var(--r) var(--b) var(--l)}
+#menu{width:min(44vw,410px);display:grid;gap:min(3.4vh,16px);justify-items:start}
+#board{background:var(--red);border-radius:14px;padding:min(3vh,14px) 5% min(3.8vh,17px);width:100%;text-align:center;box-shadow:inset 0 0 0 4px var(--red),inset 0 0 0 6px var(--yolk),0 6px 0 var(--dark),0 12px 0 #0004}
+h1{font:400 min(5.9vw,12.5vh,56px)/1.15 var(--sign);white-space:nowrap;text-shadow:0 .07em 0 var(--dark)}
+#how{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;width:100%;margin:0;padding:0;list-style:none;font-size:13px;line-height:1.3;text-align:center}
+#how svg{width:100%;height:min(19vh,84px)}
+#start p{font-size:14px;line-height:1.5}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+#debugToggle{background:none;box-shadow:none;color:var(--cream);font-size:13px;padding:6px 4px}
+#debugToggle::before{content:"";width:36px;height:22px;border-radius:11px;background:radial-gradient(circle at 11px 50%,var(--cream) 7.5px,#0000 8px),#ffffff3d}
+#debugToggle[aria-pressed=true]::before{background:radial-gradient(circle at 25px 50%,var(--ink) 7.5px,#0000 8px),var(--yolk)}
+
+/* result */
+#done{position:fixed;inset:0;background:var(--red);overflow:hidden;display:grid;grid-template-columns:minmax(0,46fr) minmax(0,54fr);align-items:center;animation:up .45s cubic-bezier(.2,.9,.3,1)}
+@keyframes up{from{transform:translateY(100%)}}
+#done::after{content:"";position:absolute;left:0;right:0;bottom:0;height:16px;background:var(--dark) var(--raimon) 0 0/18px 16px repeat-x}
+#rays{position:absolute;left:73%;top:52%;width:200vmax;height:200vmax;margin:-100vmax;background:repeating-conic-gradient(#e85a2c 0 7.5deg,#0000 7.5deg 15deg)}
+#dish{position:relative;width:100%;height:100%;grid-column:2;grid-row:1}
+#sum{position:relative;grid-column:1;grid-row:1;padding:var(--t) 0 calc(var(--b) + 14px) max(28px,env(safe-area-inset-left,0px));display:grid;gap:min(3vh,14px)}
+#title{font:400 min(5.4vw,13vh,52px)/1.15 var(--sign);white-space:nowrap;text-shadow:0 .07em 0 var(--dark)}
+#res{font-size:16px;line-height:1.1;display:flex;align-items:baseline;gap:10px}
+#res b{font:400 min(17vh,72px)/1 var(--sign);color:var(--yolk);text-shadow:0 .06em 0 var(--dark)}
+#sum .bar{height:14px;border-radius:7px;background:#5e140a}
+#detail{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px}
+#detail div{display:flex;gap:6px;align-items:baseline}
+#detail dd{font:400 18px/1.2 var(--sign)}
+#share{background:var(--ink);color:#fff;min-height:54px;padding:8px 22px;border-radius:14px}
+#again{font-size:19px;padding:10px 22px 12px}
+
+/* rotate */
+#turn{position:fixed;inset:0;z-index:5;background:var(--jade);display:grid;place-content:center;justify-items:center;gap:18px;padding:24px;text-align:center}
+#turn h2{font:400 28px/1.3 var(--sign)}
+#turn p{max-width:19em}
+#turn svg{width:170px;height:170px}
+#phone{transform-origin:85px 85px;animation:turn 2.6s ease-in-out infinite}
+@keyframes turn{0%,20%{transform:none}55%,85%{transform:rotate(-90deg)}100%{transform:none}}
+
 #debug{position:fixed;bottom:0;left:0;right:0;background:#120f0de8;color:#ffefdc;text-align:center;font:600 clamp(11px,1.85vw,14px)/1.42 system-ui,sans-serif;font-variant-numeric:tabular-nums;pointer-events:none;padding:3px 4px max(4px,env(safe-area-inset-bottom))}
 #readout{color:#ffd177}
 #meter{display:inline-block;vertical-align:middle;position:relative;width:18vw;height:7px;border-radius:5px;background:linear-gradient(to right,#67594c 49%,white 49% 51%,#67594c 51%);margin:0 6px}
 #marker{position:absolute;top:-2px;left:50%;width:11px;height:11px;border-radius:50%;transform:translateX(-50%);background:#62eac4}
-@media(max-width:600px){#retry,#center,#debugToggle{padding:5px 8px;font-size:12px}#center{left:100px}#debugToggle{left:199px}}
-#retry[hidden],#center[hidden],#debugToggle[hidden]{display:none}
-#count{position:fixed;inset:0;display:grid;place-items:center;font-size:96px;font-weight:800;color:var(--acc);text-shadow:0 4px 24px #000a;pointer-events:none}
-#count[hidden]{display:none}
-#hint{position:fixed;left:0;right:0;bottom:14px;text-align:center;color:var(--sub);font-size:14px;pointer-events:none;padding:0 16px}
-.card{position:fixed;inset:0;display:grid;place-items:center;background:#17100cb8;padding:16px}
-.card[hidden]{display:none}
-.card div{background:#2a1d15;border-radius:20px;padding:24px;max-width:340px;text-align:center;box-shadow:0 10px 40px #0008}
-.card h2{margin:0 0 8px;font-size:26px;line-height:1.2}
-.card p{margin:0 0 16px;color:var(--sub)}
-.big{font-size:40px;font-weight:700;color:var(--acc);margin:4px 0;font-variant-numeric:tabular-nums;line-height:1.2}
-button,.btn{font:inherit;font-weight:700;border:0;border-radius:999px;padding:12px 22px;min-height:44px;background:var(--acc);color:#fff;cursor:pointer;text-decoration:none;display:inline-block;margin:4px}
-button.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px currentColor}
-button:focus-visible,.btn:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+@media(max-height:350px){.main{min-height:48px;padding:8px 20px 10px;font-size:19px}#menu{gap:9px}#how svg{height:56px}}
+@media(max-width:620px){#hint{bottom:calc(var(--b) + 54px)}#gauge span+span,#lead{display:none}#how{gap:2px}#start .row{gap:6px}#debugToggle{padding:6px 0;gap:5px}#start .main{padding-inline:15px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}#phone{transform:rotate(-90deg)}}
 </style>
 </head>
 <body>
+<canvas id="wall"></canvas>
 <canvas id="stage"></canvas>
-<header><h1>中華鍋あおり</h1><div id="hud"><b id="time">30.0</b><span id="toss">あおり 0回</span><br><span id="keep">鍋の中 100%</span><br><span id="cook">ちょうど 0%・焦げ 0%</span><br><span id="sensor">傾きセンサー: なし</span></div></header>
-<button id="retry" hidden>やり直す</button>
-<button id="center" hidden>鍋を中央へ</button>
-<button id="debugToggle" aria-pressed="true" hidden>デバッグ ON</button>
+<div id="hud" hidden>
+  <div class="tag" id="clock">残り<b id="time">30.0</b></div>
+  <div class="tag" id="tally"><b id="toss">0</b>回</div>
+  <div id="gauge">
+    <p><span id="cook">ちょうど 0%</span><span id="keep">鍋の中 100%</span></p>
+    <div class="bar"><i class="good"></i><i class="raw"></i><i class="burnt"></i><u style="left:80%"></u><u style="left:90%"></u><u style="left:95%"></u></div>
+  </div>
+</div>
+<div id="tools" hidden>
+  <button id="retry"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v4.5h4.5M4.3 8.3A6.6 6.6 0 1 1 3.6 12"/></svg>やり直す</button>
+  <button id="center"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="4.6"/><path d="M10 1.8v3.4M10 14.8v3.4M1.8 10h3.4M14.8 10h3.4"/></svg><span id="centerText">鍋を中央へ</span></button>
+</div>
+<p id="hint" hidden>左端を上げてあおる</p>
 <div id="debug" hidden>
   <div>下 ↓ <span id="meter"><span id="marker" style="left:50%"></span></span> ↑ 上　<span id="readout"></span></div>
   <div id="values"></div>
   <div id="axes"></div>
   <div id="rates"></div>
+  <div id="sensor">傾きセンサー: なし</div>
 </div>
-<div id="count" hidden>3</div>
-<p id="hint">上下はそのまま、左ドラッグで前進、右で後退・上スワイプであおる</p>
-<section class="card" id="turn" hidden><div><h2>横向きにしてください</h2><p>中華鍋は横持ちで遊びます。画面の自動回転がオフなら、オンにしてください。</p></div></section>
-<section class="card" id="start"><div>
-<h2>チャーハンをあおれ</h2>
-<p>画面を自分に向けて横持ちし、右端を握ります。カウント中は水平に。左端を上げてあおり、両端で上下移動。スマホを左へ動かすと前進（←）、右で後退（→）。</p>
-<button id="go">火をつける</button>
+<div id="count" hidden><div id="num">3</div></div>
+
+<section id="start"><div id="menu">
+  <div id="board"><h1>中華鍋あおり</h1></div>
+  <ul id="how">
+    <li><svg viewBox="0 0 110 84" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="rotate(20 92 58)"><rect x="24" y="36" width="70" height="36" rx="7" fill="#fff4da"/><path d="M36 50a19 19 0 0 0 34 0z" fill="#24140f"/><path d="M69 51h15" stroke="#24140f" stroke-width="4"/></g><path d="M12 62C6 46 8 30 20 14M9 17l11-4 3 11" stroke="#ffc93c" stroke-width="5"/></svg>左端を上げる<br>あおる</li>
+    <li><svg viewBox="0 0 110 84" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="20" y="24" width="70" height="36" rx="7" fill="#fff4da"/><path d="M32 38a19 19 0 0 0 34 0z" fill="#24140f"/><path d="M65 39h15" stroke="#24140f" stroke-width="4"/><path d="M55 16V4M48 10l7-7 7 7M55 68v12M48 74l7 7 7-7" stroke="#ffc93c" stroke-width="5"/></svg>上下に動かす<br>鍋も上下</li>
+    <li><svg viewBox="0 0 110 84" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="20" y="24" width="70" height="36" rx="7" fill="#fff4da"/><path d="M32 38a19 19 0 0 0 34 0z" fill="#24140f"/><path d="M65 39h15" stroke="#24140f" stroke-width="4"/><path d="M14 42H3M10 35l-7 7 7 7M96 42h11M100 35l7 7-7 7" stroke="#ffc93c" stroke-width="5"/></svg>左右に動かす<br>左で前進</li>
+  </ul>
+  <p id="lead">画面を自分に向けて横に持ち、右端を握ります。</p>
+  <div class="row"><button class="main" id="go">火をつける</button><button id="debugToggle" aria-pressed="false">センサー値</button></div>
 </div></section>
-<section class="card" id="done" hidden><div>
-<h2 id="title">パラパラ</h2>
-<div class="big" id="res">0回</div>
-<p id="detail"></p>
-<a class="btn" id="share" href="#" target="_blank" rel="noopener">Xでシェア</a>
-<button class="ghost" id="again">もう一度</button>
-</div></section>
+
+<section id="done" hidden>
+  <div id="rays"></div>
+  <canvas id="dish"></canvas>
+  <div id="sum">
+    <h2 id="title">パラパラ</h2>
+    <p id="res">ちょうど良い<b id="score">0%</b></p>
+    <div class="bar"><i class="good"></i><i class="raw"></i><i class="burnt"></i></div>
+    <dl id="detail"></dl>
+    <div class="row"><button class="main" id="again">もう一度</button><a class="btn" id="share" href="#" target="_blank" rel="noopener">Xでシェア</a></div>
+  </div>
+</section>
+
+<section id="turn" hidden>
+  <svg viewBox="0 0 170 170" fill="none" aria-hidden="true"><g id="phone"><rect x="48" y="16" width="74" height="138" rx="14" fill="#fff4da"/><rect x="55" y="23" width="60" height="124" rx="8" fill="#d5371f"/><g transform="rotate(90 85 85)"><path d="M44 78a34 34 0 0 0 62 0z" fill="#24140f"/><path d="M103 80h26" stroke="#24140f" stroke-width="7" stroke-linecap="round"/></g></g></svg>
+  <h2>横向きにしてください</h2>
+  <p>中華鍋は横持ちで遊びます。画面の自動回転がオフなら、オンにしてください。</p>
+  <button id="wide" hidden>横画面にする</button>
+</section>
 <script>
 {
 // ?mode=classic retains the first grip-pivot tilt filter for comparison.
@@ -488,7 +588,7 @@ addEventListener('devicemotion', e => {
   if ($('sensor').dataset.on !== '1') {
     $('sensor').dataset.on = '1'; sens.t = now; sens.n = 0;
     $('sensor').textContent = classic ? '初回設定' : hasGyro ? '鍋振り：ジャイロ' : '鍋振り：スワイプ';
-    $('hint').textContent = !classic && !hasGyro ? '上にスワイプしてあおる' : '左端を上げてあおる・上下移動・左に動かして前進、右で後退';
+    $('hint').textContent = !classic && !hasGyro ? '上にスワイプしてあおる' : '左端を上げてあおる';
   }
 });
 // The gyro's turn in the screen plane. By the spec it is rotationRate.gamma in deg/s, but phones differ
@@ -511,15 +611,19 @@ function gyroRate(rr, ax, ay, dt, gin) {
   gcal.prev = pa;
   return g3[gcal.c] * gcal.k;
 }
-let debugOn = true, debugTime = -Infinity, lastMove = -Infinity, lastDirection = '';
+let debugOn = false, debugTime = -Infinity, lastMove = -Infinity, lastDirection = '';
+try { debugOn = localStorage.getItem('wok-debug') === '1'; } catch (_) {}
 function showDebug() {
   $('debug').hidden = !debugOn || !(counting || playing);
-  $('hint').hidden = !$('debug').hidden;
-  $('debugToggle').textContent = debugOn ? 'デバッグ ON' : 'デバッグ OFF';
+  $('hint').hidden = !$('debug').hidden || !(counting || playing);
+  document.body.classList.toggle('dbg', !$('debug').hidden);
   $('debugToggle').setAttribute('aria-pressed', String(debugOn));
   debugTime = -Infinity;
 }
-$('debugToggle').addEventListener('click', () => { debugOn = !debugOn; showDebug(); });
+$('debugToggle').addEventListener('click', () => {
+  debugOn = !debugOn; showDebug();
+  try { localStorage.setItem('wok-debug', debugOn ? '1' : '0'); } catch (_) {}
+});
 function updateDebug(now) {
   if ($('debug').hidden || now - debugTime < 65) return;
   debugTime = now;
@@ -547,6 +651,7 @@ function updateDebug(now) {
     (sensor.hasGyro ? signed(sensor.w * 180 / Math.PI,0) + '°/s' : 'なし');
 }
 // touch fallback: swipe up to flick the wok, drag in either direction to move it
+const TOUCH_HINT = '上にスワイプしてあおる・ドラッグで鍋を動かす';
 let anim = [], drag = null, dragSlide = 0, dragLift = 0;
 function toss(s = 1) {
   anim = [];
@@ -575,14 +680,31 @@ async function askMotion() { try { if (typeof DeviceMotionEvent !== 'undefined' 
 
 // ---------- game ----------
 let playing = false, counting = false, tCount = 0, tEnd = 0, tosses = 0, air = false, flame = 0;
+function showCount(text) { // replays its pop whenever the text changes
+  const n = $('num'); if (n.textContent === text && n.className) return;
+  n.textContent = text; n.className = ''; void n.offsetWidth; n.className = text.length > 1 ? 'go pop' : 'pop';
+}
+function showToss() {
+  const t = $('toss'); t.textContent = tosses;
+  if (tosses) { t.className = ''; void t.offsetWidth; t.className = 'hit'; }
+}
+function fillBar(root, d) { for (const k of ['good', 'raw', 'burnt']) root.querySelector('.' + k).style.width = d[k] + '%'; }
+function showCook() {
+  const d = doneness(), key = [d.good, d.raw, d.burnt].join();
+  if (showCook.key === key) return;
+  showCook.key = key;
+  fillBar($('gauge'), d);
+  $('cook').textContent = `ちょうど ${d.good}%`;
+  $('keep').textContent = `焦げ ${d.burnt}%・鍋の中 ${Math.round(kept() * 100)}%`;
+}
 function start() {
   resetMotion(); resetTravel(); drag = null; dragSlide = dragLift = 0;
   reset(); for (let i = 0; i < 240; i++) step(0, 0, 0, 0, 0, 0);
   tosses = 0; air = false; playing = false; cooking = false; counting = true; tCount = performance.now() + 3000;
-  $('start').hidden = true; $('done').hidden = true; $('debugToggle').hidden = $('center').hidden = $('retry').hidden = false; showDebug(); $('count').hidden = false; $('count').textContent = '3';
-  $('time').textContent = '30.0';
+  $('start').hidden = true; $('done').hidden = true; $('hud').hidden = $('tools').hidden = false; showDebug(); $('hint').className = ''; $('count').hidden = false; showCount('3');
+  $('time').textContent = '30.0'; $('clock').className = 'tag'; showToss(); showCook();
 }
-if (!classic) $('center').textContent = '基準リセット';
+if (!classic) $('centerText').textContent = '基準リセット';
 $('center').addEventListener('click', () => {
   resetTravel();
   if (!classic) {
@@ -595,11 +717,17 @@ $('center').addEventListener('click', () => {
   }
 });
 $('retry').addEventListener('click', e => { e.stopPropagation(); start(); });
+async function goWide() { try { await document.documentElement.requestFullscreen(); await screen.orientation.lock('landscape'); } catch (_) {} }
 $('go').addEventListener('click', async () => {
   await askMotion();
-  try { await document.documentElement.requestFullscreen(); await screen.orientation.lock('landscape'); } catch (_) {}
+  await goWide();
   start();
 });
+$('wide').hidden = !(screen.orientation?.lock && document.documentElement.requestFullscreen);
+$('wide').addEventListener('click', goWide);
+showDebug();
+$('hint').textContent = TOUCH_HINT;
+if (matchMedia('(hover: hover) and (pointer: fine)').matches) $('lead').textContent = 'パソコンではスペースキーであおります。';
 $('again').addEventListener('click', start);
 function kept() { let c = 0; for (let i = 0; i < N; i++) c += lost[i] ? 0 : 1; return c / N; }
 function doneness() {
@@ -627,92 +755,393 @@ function resultTitle(remaining, { good, burnt, raw }, tossCount) {
   return good >= 50 ? 'パラパラ' : 'まだら焼き';
 }
 function finish() {
-  playing = false; cooking = false; $('debugToggle').hidden = $('center').hidden = $('retry').hidden = true; showDebug();
+  playing = false; cooking = false; $('hud').hidden = $('tools').hidden = $('count').hidden = true; showDebug();
   const k = Math.round(kept() * 100), d = doneness();
   const t = resultTitle(k, d, tosses);
-  $('title').textContent = t; $('res').textContent = 'ちょうど良い ' + d.good + '%';
-  $('detail').textContent = `${tosses}回あおった。焦げ ${d.burnt}%・生焼け ${d.raw}%・鍋に残ったご飯 ${k}%`;
-  $('share').href = 'https://x.com/intent/post?text=' + encodeURIComponent(`中華鍋を${tosses}回あおって、ちょうど良い焼き加減のご飯${d.good}%（焦げ${d.burnt}%）。称号「${t}」`);
+  $('title').textContent = t; $('score').textContent = d.good + '%'; fillBar($('sum'), d);
+  $('detail').innerHTML = [['あおり', tosses + '回'], ['焦げ', d.burnt + '%'], ['生焼け', d.raw + '%'], ['鍋の中', k + '%']].map(([n, v]) => `<div><dt>${n}</dt><dd>${v}</dd></div>`).join('');
+  $('rays').hidden = d.good < 80;
+  $('share').href = 'https://x.com/intent/post?text=' + encodeURIComponent(`中華鍋を${tosses}回あおって、ちょうど良い焼き加減のご飯${d.good}%（焦げ${d.burnt}%）。称号「${t}」`) + '&url=' + encodeURIComponent('https://sleepytorajiro.github.io/wok/');
   $('done').hidden = false;
+  paintDish();
 }
 
 // ---------- drawing ----------
 const cv = $('stage'), ctx = cv.getContext('2d');
-let dpr = 1, cw = 0, ch = 0, sc = 1, ox = 0, oy = 0;
-function resize() {
-  dpr = Math.min(2, devicePixelRatio || 1); cw = innerWidth; ch = innerHeight; cv.width = cw * dpr; cv.height = ch * dpr;
-  sc = Math.min(cw / W, ch / H); ox = (cw - W * sc) / 2; oy = (ch - H * sc) / 2;
-  $('turn').hidden = !(ch > cw && matchMedia('(pointer: coarse)').matches);
-}
-addEventListener('resize', resize); resize();
-const COLS = ['#fff3d6', '#ffcf3a', '#4cbb4f', '#d9472b'];
-const LV = 8; // doneness levels drawn per ingredient: raw -> golden -> burnt
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const VIEW = 176;                     // the title screen shows the wok this far to the right, beside the menu
+let dpr = 1, cw = 0, ch = 0, sc = 1, ox = 0, oy = 0, view = VIEW;
+const TAU = Math.PI * 2;
+const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h)); return c; };
 function hex(c) { return [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); }
 function mix(a, b, t) { return a.map((v, i) => Math.round(v + (b[i] - v) * t)); }
-const PAL = COLS.map((c, ci) => Array.from({ length: LV }, (_, l) => {
-  const h = l / (LV - 1) * 1.2, base = hex(c), gold = ci === 0 ? hex('#e9b35c') : mix(base, hex('#c98a3a'), 0.4), coal = hex('#2e1a10');
-  const rgb = h < 0.55 ? mix(base, gold, h / 0.55) : mix(gold, coal, Math.min(1, (h - 0.55) / 0.55));
-  return `rgb(${rgb.join(',')})`;
-}));
-function draw() {
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#17100c'; ctx.fillRect(0, 0, cw, ch);
-  ctx.setTransform(dpr * sc, 0, 0, dpr * sc, dpr * ox, dpr * oy);
-  // stove
-  ctx.fillStyle = '#2b2b2e'; ctx.fillRect(-200, STOVE_Y, W + 400, 160);
-  ctx.fillStyle = '#3c3c40'; ctx.fillRect(-200, STOVE_Y, W + 400, 8);
-  ctx.fillStyle = '#1d1d20'; ctx.fillRect(wok.cx - 130, STOVE_Y - 6, 260, 8);
-  // flames
-  for (let i = 0; i < 11; i++) {
-    const fx = wok.cx - 110 + i * 22, hgt = 40 + flame * 60 + Math.sin(performance.now() / 70 + i * 1.7) * 14;
-    const g = ctx.createLinearGradient(0, STOVE_Y, 0, STOVE_Y - hgt); g.addColorStop(0, '#3d7bff'); g.addColorStop(0.25, '#ff9d1a'); g.addColorStop(1, '#ff4d0000');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(fx - 11, STOVE_Y); ctx.quadraticCurveTo(fx, STOVE_Y - hgt * 1.3, fx + 11, STOVE_Y); ctx.fill();
+const rgb = c => `rgb(${c.join(',')})`;
+function gradient(g, x0, y0, x1, y1, ...stops) {
+  const l = g.createLinearGradient(x0, y0, x1, y1); stops.forEach(([p, c]) => l.addColorStop(p, c)); return l;
+}
+function glow(g, x, y, rad, c0, c1) { const l = g.createRadialGradient(x, y, 0, x, y, rad); l.addColorStop(0, c0); l.addColorStop(1, c1); return l; }
+function box(g, x, y, w, h, q) { g.beginPath(); g.moveTo(x + q, y); g.arcTo(x + w, y, x + w, y + h, q); g.arcTo(x + w, y + h, x, y + h, q); g.arcTo(x, y + h, x, y, q); g.arcTo(x, y, x + w, y, q); g.closePath(); }
+
+// Ingredients: rice, egg, spring onion, roast pork. The colour stops follow the scoring limits:
+// raw up to COOKED, golden up to 0.8, then burnt.
+const LV = 12, COOK_STOPS = [[0, null], [COOKED, '#f7d88f'], [0.55, '#e9a63c'], [0.8, '#a9622a'], [1, '#3a2117'], [1.3, '#24140f']];
+const COLS = ['#fffaf0', '#ffd23f', '#5cb84a', '#e2553f'], TINT = [1, 0.45, 0.35, 0.4];
+function cooked(c, h) {
+  const raw = hex(COLS[c]);
+  const at = ([, col], i) => col === null ? raw : i > 3 ? hex(col) : mix(raw, hex(col), TINT[c]);
+  for (let i = 1; i < COOK_STOPS.length; i++) if (h <= COOK_STOPS[i][0] || i === COOK_STOPS.length - 1) {
+    const p = COOK_STOPS[i - 1], q = COOK_STOPS[i];
+    return mix(at(p, i - 1), at(q, i), Math.min(1, (h - p[0]) / (q[0] - p[0])));
   }
-  // the wok, turned and slid by the hand
-  ctx.save();
-  ctx.translate(PIV.x + pose.s, PIV.y + pose.t); ctx.rotate(pose.a); ctx.translate(-PIV.x, -PIV.y);
-  ctx.strokeStyle = '#5a3b22'; ctx.lineWidth = 16; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(handleStart.x, handleStart.y); ctx.lineTo(handleEnd.x, handleEnd.y); ctx.stroke();
-  const a0 = ARC0, a1 = ARC1;
-  ctx.lineWidth = 9; ctx.strokeStyle = '#4a4f57';
-  ctx.beginPath(); ctx.arc(wok.cx, wok.cy, wok.R + 4, a0, a1); ctx.stroke();
-  const gw = ctx.createRadialGradient(wok.cx - 50, wok.rimY, 10, wok.cx, wok.rimY - 20, wok.R - 10); gw.addColorStop(0, '#30343a'); gw.addColorStop(1, '#14161a');
-  ctx.fillStyle = gw; ctx.beginPath(); ctx.arc(wok.cx, wok.cy, wok.R, a0, a1); ctx.closePath(); ctx.fill();
-  ctx.restore();
-  // rice, on screen as it is
-  for (let c = 0; c < 4; c++) for (let l = 0; l < LV; l++) {
-    ctx.fillStyle = PAL[c][l]; ctx.beginPath();
-    for (let i = 0; i < N; i++) if (col[i] === c && Math.min(LV - 1, Math.round(heat[i] / 1.2 * (LV - 1))) === l) {
-      if (c === 0) { ctx.moveTo(x[i] + r * 1.3, y[i]); ctx.ellipse(x[i], y[i], r * 1.3, r * 0.85, ang[i], 0, 6.2832); }
-      else { ctx.rect(x[i] - r, y[i] - r, r * 2, r * 2); }
+}
+const level = h => Math.min(LV - 1, Math.round(h / 1.3 * (LV - 1)));
+const SPAN = 14;                      // sprite size in world px
+function sprites(k) {                 // k: device px per world px
+  return COLS.map((_, c) => Array.from({ length: LV }, (_, l) => {
+    const s = canvas(SPAN * k, SPAN * k), g = s.getContext('2d'), base = cooked(c, l / (LV - 1) * 1.3);
+    const dark = rgb(mix(base, [70, 30, 10], 0.38)), light = rgb(mix(base, [255, 255, 245], 0.6));
+    g.scale(k, k); g.translate(SPAN / 2, SPAN / 2);
+    if (c === 0) {
+      g.fillStyle = dark; g.beginPath(); g.ellipse(0, 0.35, 5.2, 3.15, 0, 0, TAU); g.fill();
+      g.fillStyle = rgb(base); g.beginPath(); g.ellipse(0, -0.25, 4.9, 2.6, 0, 0, TAU); g.fill();
+      g.fillStyle = light; g.beginPath(); g.ellipse(-1.2, -1.1, 2.3, 0.75, -0.12, 0, TAU); g.fill();
+    } else if (c === 1) {
+      const blob = (dy, q) => { g.beginPath(); for (const [bx, by, br] of [[-2.4, 0.5, 2.8], [1.2, -1.3, 3.1], [2.6, 1.3, 2.5], [-0.6, 1.7, 2.6]]) { g.moveTo(bx + br * q, by + dy); g.arc(bx, by + dy, br * q, 0, TAU); } g.fill(); };
+      g.fillStyle = dark; blob(0.6, 1.06); g.fillStyle = rgb(base); blob(-0.1, 0.98);
+      g.fillStyle = light; g.beginPath(); g.ellipse(0.6, -2.3, 1.8, 0.8, -0.3, 0, TAU); g.fill();
+    } else if (c === 2) {
+      g.lineWidth = 2.5; g.strokeStyle = dark; g.beginPath(); g.ellipse(0, 0.5, 3.6, 3, 0, 0, TAU); g.stroke();
+      g.strokeStyle = rgb(base); g.beginPath(); g.ellipse(0, -0.1, 3.6, 3, 0, 0, TAU); g.stroke();
+      g.lineWidth = 0.9; g.strokeStyle = light; g.beginPath(); g.ellipse(0, -0.1, 3.3, 2.7, 0, 3.4, 5); g.stroke();
+    } else {
+      g.fillStyle = dark; box(g, -4, -3.4, 8, 7.8, 1.4); g.fill();
+      g.fillStyle = rgb(base); box(g, -4, -4.1, 8, 7.2, 1.4); g.fill();
+      g.fillStyle = light; box(g, -4, -4.1, 8, 2, 1); g.fill();
+      g.fillRect(-3, 0, 5.4, 0.9);
     }
-    ctx.fill();
+    return s;
+  }));
+}
+function stamp(g, s, px, py, a, k, size = SPAN) { // k: device px per world px
+  const c = Math.cos(a) * k, sn = Math.sin(a) * k;
+  g.transform(c, sn, -sn, c, px, py); g.drawImage(s, -size / 2, -size / 2, size, size);
+}
+
+const wall = $('wall');               // the still kitchen has its own layer, so it is not redrawn every frame
+let quality = 2, wallAt = null, pan, grains, puff, halo;
+const PAN = { x: 118, y: 84, w: 490, h: 212 }; // the part of the world the wok sprite covers
+const RING_Y = STOVE_Y + 3;
+
+function paintBackdrop() {
+  wall.width = Math.ceil((cw + VIEW * sc) * dpr); wall.height = ch * dpr; wall.style.width = cw + VIEW * sc + 'px'; wallAt = null;
+  const g = wall.getContext('2d'), k = sc * dpr;
+  const L = -ox / sc - VIEW, R = W + ox / sc, T = -oy / sc, B = H + oy / sc, BACK = 268, FRONT = 350;
+  g.setTransform(k, 0, 0, k, (ox + VIEW * sc) * dpr, oy * dpr);
+  // tiled wall, lit from the upper left
+  g.fillStyle = '#0c443f'; g.fillRect(L, T, R - L, B - T);
+  const S = 30, shades = ['#1b7065', '#1d766a', '#196a60', '#207b6f'];
+  for (let j = Math.floor(T / S); j * S < BACK; j++) for (let i = Math.floor(L / S); i * S < R; i++) {
+    const tx = i * S + 1, ty = j * S + 1, q = Math.abs(i * 7 + j * 13 + i * j * 3) % 4;
+    g.fillStyle = shades[q]; box(g, tx, ty, S - 2, S - 2, 2.5); g.fill();
+    g.fillStyle = '#ffffff1c'; g.fillRect(tx + 2, ty + 1, S - 6, 1.6); g.fillRect(tx + 1, ty + 2, 1.4, S - 7);
+    g.fillStyle = '#00000022'; g.fillRect(tx + 2, ty + S - 4.5, S - 6, 2);
   }
-  // rim highlight
-  ctx.save();
+  g.fillStyle = glow(g, 130, -40, 420, '#ffeeb850', '#ffeeb800'); g.fillRect(L, T, R - L, B - T);
+  g.fillStyle = gradient(g, 330, 0, R + 60, 0, [0, '#06242200'], [1, '#062422a8']); g.fillRect(L, T, R - L, B - T);
+  g.fillStyle = gradient(g, 0, 130, 0, BACK, [0, '#06242200'], [1, '#06242299']); g.fillRect(L, T, R - L, B - T);
+
+  // rail with a ladle, a skimmer and a turner
+  g.lineCap = 'round';
+  const tool = (tx, len, head) => {
+    g.save(); g.translate(tx, 84);
+    for (const [dx, dy, tone] of [[7, 6, '#06242270'], [0, 0, null]]) {
+      g.save(); g.translate(dx, dy);
+      g.strokeStyle = tone || '#a9b7b6'; g.lineWidth = 3.4; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, len); g.stroke();
+      g.strokeStyle = tone || '#8a4a26'; g.lineWidth = 7; g.beginPath(); g.moveTo(0, 7); g.lineTo(0, 30); g.stroke();
+      if (!tone) { g.strokeStyle = '#c47d48'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(-1.6, 8); g.lineTo(-1.6, 29); g.stroke(); }
+      head(len, tone); g.restore();
+    }
+    g.restore();
+  };
+  g.strokeStyle = '#06242270'; g.lineWidth = 5; g.beginPath(); g.moveTo(-26, 90); g.lineTo(126, 90); g.stroke();
+  g.strokeStyle = '#b9c5c3'; g.lineWidth = 4; g.beginPath(); g.moveTo(-32, 82); g.lineTo(120, 82); g.stroke();
+  g.strokeStyle = '#eef5f2'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(-32, 81); g.lineTo(120, 81); g.stroke();
+  tool(-8, 78, (n, tone) => {
+    g.fillStyle = tone || '#7f908f'; g.beginPath(); g.ellipse(0, n + 9, 17, 14, 0, 0, TAU); g.fill();
+    if (!tone) { g.fillStyle = '#a9b7b6'; g.beginPath(); g.ellipse(-2, n + 7, 13, 10, 0, 0, TAU); g.fill(); g.fillStyle = '#e4eeea'; g.beginPath(); g.ellipse(-6, n + 3, 5, 3, -0.6, 0, TAU); g.fill(); }
+  });
+  tool(40, 74, (n, tone) => {
+    g.fillStyle = tone || '#93a3a1'; g.beginPath(); g.ellipse(0, n + 14, 21, 20, 0, 0, TAU); g.fill();
+    if (!tone) {
+      g.fillStyle = '#215f56'; for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (a * a + b * b < 6) { g.beginPath(); g.arc(a * 7, n + 14 + b * 7, 1.9, 0, TAU); g.fill(); }
+      g.strokeStyle = '#dbe6e2'; g.lineWidth = 2; g.beginPath(); g.ellipse(0, n + 14, 20, 19, 0, 2.9, 4.9); g.stroke();
+    }
+  });
+  tool(90, 66, (n, tone) => {
+    g.fillStyle = tone || '#9aa9a7'; g.beginPath(); g.moveTo(-6, n - 4); g.lineTo(6, n - 4); g.lineTo(14, n + 30); g.quadraticCurveTo(0, n + 35, -14, n + 30); g.closePath(); g.fill();
+    if (!tone) { g.fillStyle = '#d5e0dd'; g.beginPath(); g.moveTo(-6, n - 4); g.lineTo(-1, n - 4); g.lineTo(-5, n + 32); g.lineTo(-14, n + 30); g.closePath(); g.fill(); }
+  });
+
+  // paper menu strips
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  [['炒飯', '七百円'], ['餃子', '四百円'], ['天津飯', '八百円'], ['回鍋肉', '九百円']].forEach(([dish, yen], i) => {
+    g.save(); g.translate(582 + i * 36, 14 + (i % 2) * 5); g.rotate([0.012, -0.02, 0.016, -0.01][i]);
+    g.fillStyle = '#06242266'; g.fillRect(4, 5, 28, 112);
+    g.fillStyle = i ? '#e6d3a6' : '#d5371f'; g.fillRect(0, 0, 28, 112);
+    g.fillStyle = '#ffffff22'; g.fillRect(0, 0, 9, 112);
+    g.fillStyle = i ? '#a32a16' : '#ffd257';
+    g.font = '400 18px "Dela Gothic One","Hiragino Sans",sans-serif';
+    const gap = dish.length > 2 ? 19 : 22;
+    [...dish].forEach((t, n) => g.fillText(t, 14, 15 + n * gap));
+    g.font = '400 11px "Dela Gothic One","Hiragino Sans",sans-serif'; if (i) g.fillStyle = '#3c241a';
+    [...yen].forEach((t, n) => g.fillText(t, 14, 75 + n * 13));
+    g.fillStyle = '#c9b98d'; g.fillRect(9, -4, 10, 9);
+    g.restore();
+  });
+
+  // steel counter: back edge, top, front
+  g.fillStyle = '#5c6d6c'; g.fillRect(L, BACK - 12, R - L, 14);
+  g.fillStyle = '#c3cfcb'; g.fillRect(L, BACK - 12, R - L, 2.5);
+  g.fillStyle = gradient(g, 0, BACK, 0, FRONT, [0, '#6f807e'], [1, '#b4c1bd']); g.fillRect(L, BACK, R - L, FRONT - BACK);
+  g.fillStyle = gradient(g, L, 0, R, 0, [0, '#fff8e030'], [0.45, '#fff8e000'], [1, '#0a2a2866']); g.fillRect(L, BACK, R - L, FRONT - BACK);
+  g.strokeStyle = '#ffffff1c'; g.lineWidth = 1; for (let i = 0; i < 9; i++) { const yy = BACK + 9 + i * 8.4; g.beginPath(); g.moveTo(L + (i * 97) % 160, yy); g.lineTo(R - (i * 61) % 190, yy); g.stroke(); }
+  g.fillStyle = '#eaf1ec'; g.fillRect(L, FRONT - 1.5, R - L, 2.5);
+  g.fillStyle = '#a32913'; g.fillRect(L, FRONT + 1, R - L, B - FRONT);
+  g.fillStyle = '#d5371f'; g.fillRect(L, FRONT + 5, R - L, B - FRONT);
+  if (B > FRONT + 30) { // raimon trim, where the screen is tall enough to show it
+    g.strokeStyle = '#ffc93c'; g.lineWidth = 2; g.lineCap = 'butt';
+    for (let tx = L; tx < R; tx += 18) { g.beginPath(); g.moveTo(tx, 374); g.lineTo(tx + 16, 374); g.lineTo(tx + 16, 361); g.lineTo(tx + 3, 361); g.lineTo(tx + 3, 370); g.lineTo(tx + 11, 370); g.lineTo(tx + 11, 365); g.lineTo(tx + 7, 365); g.stroke(); }
+    g.lineCap = 'round';
+  }
+
+  // eggs on the left; soy sauce, spice jar and bowls on the right
+  const shade = (sx, sy, w) => { g.fillStyle = '#12302e66'; g.beginPath(); g.ellipse(sx + 8, sy, w, w * 0.16, 0, 0, TAU); g.fill(); };
+  shade(44, 297, 44);
+  for (const [ex, ey] of [[26, 263], [62, 263], [44, 256]]) {
+    g.fillStyle = '#c98f5e'; g.beginPath(); g.ellipse(ex, ey, 13, 15, 0, 0, TAU); g.fill();
+    g.fillStyle = '#eebd8d'; g.beginPath(); g.ellipse(ex - 2, ey - 2, 10, 12, 0, 0, TAU); g.fill();
+    g.fillStyle = '#ffe6c8'; g.beginPath(); g.ellipse(ex - 5, ey - 7, 3, 4, 0.4, 0, TAU); g.fill();
+  }
+  const bowl = (bx, by, w, h) => {
+    g.beginPath(); g.moveTo(bx - w, by - h); g.bezierCurveTo(bx - w * 0.9, by - h * 0.1, bx - w * 0.5, by, bx - w * 0.4, by); g.lineTo(bx + w * 0.4, by); g.bezierCurveTo(bx + w * 0.5, by, bx + w * 0.9, by - h * 0.1, bx + w, by - h); g.closePath();
+    g.fillStyle = gradient(g, bx - w, 0, bx + w, 0, [0, '#fffaf0'], [0.45, '#f1e7d2'], [1, '#a59c88']); g.fill();
+    g.save(); g.clip(); g.fillStyle = '#d5371f'; g.fillRect(bx - w, by - h + 4, w * 2, 5); g.restore();
+  };
+  bowl(44, 298, 40, 30);
+  shade(604, 297, 14); shade(642, 298, 20); shade(688, 299, 30);
+  box(g, 592, 246, 24, 51, 5); g.fillStyle = gradient(g, 592, 0, 616, 0, [0, '#5b2a17'], [0.5, '#3a190e'], [1, '#1f0c07']); g.fill();
+  g.beginPath(); g.moveTo(595, 249); g.lineTo(600, 232); g.lineTo(608, 232); g.lineTo(613, 249); g.fill();
+  g.fillStyle = '#d5371f'; box(g, 598, 222, 12, 12, 2.5); g.fill(); g.fillStyle = '#ffffff50'; g.fillRect(600, 224, 2.4, 8);
+  g.fillStyle = '#f1e2ba'; g.fillRect(592, 261, 24, 20); g.fillStyle = '#a32a16'; g.font = '400 12px "Dela Gothic One",sans-serif'; g.fillText('醤', 604, 271.5);
+  g.fillStyle = '#ffffff38'; g.fillRect(595, 250, 2.6, 44);
+  box(g, 624, 258, 36, 40, 7); g.fillStyle = gradient(g, 624, 0, 660, 0, [0, '#ffcf52'], [0.5, '#e9a92b'], [1, '#93600f']); g.fill();
+  box(g, 622, 250, 40, 11, 4); g.fillStyle = '#7c3a1c'; g.fill(); g.fillStyle = '#c07042'; g.fillRect(625, 251.5, 33, 2.4); g.fillStyle = '#7c3a1c'; g.beginPath(); g.arc(642, 248, 5, 0, TAU); g.fill();
+  bowl(690, 282, 32, 22); bowl(690, 291, 32, 22); bowl(690, 300, 32, 22);
+
+  // burner
+  const ring = (rx, ry, c, dy = 0) => { g.fillStyle = c; g.beginPath(); g.ellipse(wok.cx, RING_Y + dy, rx, ry, 0, 0, TAU); g.fill(); };
+  ring(150, 25, '#12302e4d', 6); ring(122, 19, '#2a3030', 5); ring(122, 19, '#4d5656'); ring(114, 16, '#343b3b'); ring(92, 12, '#15100f');
+  g.strokeStyle = '#8b9896'; g.lineWidth = 1.6; g.beginPath(); g.ellipse(wok.cx, RING_Y, 121, 18, 0, 3.3, 5.2); g.stroke();
+}
+
+function paintPan() {
+  const k = sc * dpr; pan = canvas(PAN.w * k, PAN.h * k);
+  const g = pan.getContext('2d'); g.setTransform(k, 0, 0, k, -PAN.x * k, -PAN.y * k);
+  const p0 = [wok.cx + wok.R * Math.cos(ARC0), wok.rimY], p1 = [wok.cx + wok.R * Math.cos(ARC1), wok.lipY];
+  const mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2, half = Math.hypot(p0[0] - p1[0], p0[1] - p1[1]) / 2, slope = Math.atan2(p0[1] - p1[1], p0[0] - p1[0]);
+  const vessel = () => { g.beginPath(); g.arc(wok.cx, wok.cy, wok.R, ARC0, ARC1); g.ellipse(mx, my, half, 25, slope, Math.PI, TAU); g.closePath(); };
+  // handle: steel socket, then wood
+  const ha = Math.atan2(handleEnd.y - handleStart.y, handleEnd.x - handleStart.x), hl = Math.hypot(handleEnd.x - handleStart.x, handleEnd.y - handleStart.y);
+  g.save(); g.translate(handleStart.x, handleStart.y); g.rotate(ha);
+  g.fillStyle = gradient(g, 0, -9, 0, 9, [0, '#cbd4d3'], [0.4, '#87918f'], [1, '#3c4443']);
+  g.beginPath(); g.moveTo(-6, -11); g.lineTo(32, -6.5); g.lineTo(32, 6.5); g.lineTo(-6, 12); g.closePath(); g.fill();
+  g.strokeStyle = '#6b7674'; g.lineWidth = 3; g.beginPath(); g.arc(hl + 8, 0, 4.6, 0, TAU); g.stroke();
+  box(g, 26, -9.5, hl - 21, 19, 8); g.fillStyle = gradient(g, 0, -10, 0, 10, [0, '#d58a4c'], [0.45, '#a75c2b'], [1, '#5b2c13']); g.fill();
+  g.save(); g.clip(); g.strokeStyle = '#6d361875'; g.lineWidth = 1; for (const yy of [-4, 0.5, 4.5]) { g.beginPath(); g.moveTo(24, yy); g.bezierCurveTo(45, yy - 3, 60, yy + 3, hl + 8, yy - 1); g.stroke(); } g.restore();
+  g.strokeStyle = '#f3b981'; g.lineWidth = 1.8; g.beginPath(); g.moveTo(35, -7); g.lineTo(hl - 4, -7); g.stroke();
+  g.fillStyle = gradient(g, 0, -10, 0, 10, [0, '#f2f6f4'], [0.5, '#9aa5a3'], [1, '#4c5554']); g.fillRect(27, -10, 6, 20);
+  g.restore();
+  // inside of the bowl
+  vessel(); g.fillStyle = gradient(g, 0, 130, 0, 282, [0, '#8a969a'], [0.3, '#5d686d'], [1, '#2c3236']); g.fill();
+  g.save(); vessel(); g.clip();
+  for (let j = 0; j < 9; j++) for (let i = 0; i < 22; i++) { // hammer marks
+    const px = 142 + i * 18 + (j % 2) * 9, py = 142 + j * 16;
+    g.fillStyle = '#0000001a'; g.beginPath(); g.ellipse(px, py, 7.5, 5.6, 0, 0, TAU); g.fill();
+    g.fillStyle = '#ffffff12'; g.beginPath(); g.ellipse(px + 1, py + 1.6, 6.2, 3.8, 0, 0, TAU); g.fill();
+  }
+  g.fillStyle = glow(g, 218, 168, 120, '#eef6f54d', '#eef6f500'); g.fillRect(PAN.x, PAN.y, PAN.w, PAN.h);
+  g.fillStyle = glow(g, wok.cx, 292, 120, '#ff7a2a52', '#ff7a2a00'); g.fillRect(PAN.x, PAN.y, PAN.w, PAN.h);
+  g.restore();
+  // far rim
+  g.lineCap = 'round';
+  g.strokeStyle = '#3a4245'; g.lineWidth = 5; g.beginPath(); g.ellipse(mx, my + 2.5, half, 25, slope, Math.PI, TAU); g.stroke();
+  g.strokeStyle = '#d3dcda'; g.lineWidth = 3.4; g.beginPath(); g.ellipse(mx, my, half + 1, 25, slope, Math.PI, TAU); g.stroke();
+  // cut edge of the steel, tempered blue and bronze by the fire
+  const edge = gradient(g, 0, 150, 0, 284, [0, '#a7b2b1'], [0.3, '#66727a'], [0.62, '#4a4f78'], [0.82, '#6d4358'], [1, '#8d4b2b']);
+  g.strokeStyle = '#191d1f'; g.lineWidth = 9; g.beginPath(); g.arc(wok.cx, wok.cy, wok.R + 5, ARC0, ARC1); g.stroke();
+  g.strokeStyle = edge; g.lineWidth = 6; g.beginPath(); g.arc(wok.cx, wok.cy, wok.R + 4, ARC0, ARC1); g.stroke();
+  g.strokeStyle = '#ffffff70'; g.lineWidth = 1.3; g.beginPath(); g.arc(wok.cx, wok.cy, wok.R + 2.2, ARC0 + 0.03, ARC1 - 0.02); g.stroke();
+  g.fillStyle = '#eef4f2'; for (const [px, py] of [p0, p1]) { g.beginPath(); g.arc(px + (px > wok.cx ? 3 : -3), py, 4.4, 0, TAU); g.fill(); }
+}
+
+function paintSprites() {
+  grains = sprites(Math.max(1, sc * dpr));
+  puff = canvas(64, 64); let g = puff.getContext('2d'); g.fillStyle = glow(g, 32, 32, 32, '#ffffff', '#ffffff00'); g.fillRect(0, 0, 64, 64);
+  halo = canvas(128, 128); g = halo.getContext('2d'); g.fillStyle = glow(g, 64, 64, 64, '#ff9a3c', '#ff7a1a00'); g.fillRect(0, 0, 128, 128);
+}
+function resize() {
+  dpr = Math.min(quality, devicePixelRatio || 1); cw = innerWidth; ch = innerHeight; cv.width = cw * dpr; cv.height = ch * dpr;
+  sc = Math.min(cw / W, ch / H); ox = (cw - W * sc) / 2; oy = (ch - H * sc) / 2;
+  $('turn').hidden = !(ch > cw && matchMedia('(pointer: coarse)').matches);
+  paintBackdrop(); paintPan(); paintSprites();
+  if (!$('done').hidden) paintDish();
+}
+addEventListener('resize', resize); resize();
+addEventListener('load', () => document.fonts?.load?.('18px "Dela Gothic One"', '炒飯餃子天津回鍋肉七四八九百円醤').then(paintBackdrop, () => {})); // the strips use the sign lettering once it arrives
+
+// Flames, sparks and steam are decoration only: nothing here feeds back into the physics.
+const sparks = [], steam = [];
+function decorate() {
+  if (calm) return;
+  if (sparks.length < 46 && Math.random() < 0.06 + flame * 0.9) {
+    const side = Math.random() < 0.5 ? -1 : 1;
+    sparks.push({ x: wok.cx + pose.s * 0.5 + side * (70 + Math.random() * 90), y: STOVE_Y - 12, vx: side * Math.random() * 1.1, vy: -1.4 - Math.random() * 2.6 - flame * 2, n: 0, life: 34 + Math.random() * 40, r: 0.9 + Math.random() * 1.5 });
+  }
+  if (steam.length < 16 && Math.random() < 0.13) {
+    const i = Math.random() * N | 0;
+    if (!lost[i]) steam.push({ x: x[i], y: y[i] - 6, vx: (Math.random() - 0.5) * 0.4, n: 0, life: 80 + Math.random() * 50, r: 13 + Math.random() * 12, dark: heat[i] > 0.8 });
+  }
+  for (const list of [sparks, steam]) for (let i = list.length - 1; i >= 0; i--) if (++list[i].n > list[i].life) list.splice(i, 1);
+  for (const p of sparks) { p.x += p.vx + Math.sin(p.n / 6 + p.r * 9) * 0.35; p.y += p.vy; p.vy *= 0.985; }
+  for (const p of steam) { p.x += p.vx; p.y -= 0.85; p.r += 0.2; }
+}
+function tongues(n, spread, hgt, wide, color, time, seed) {
+  ctx.fillStyle = color; ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    const u = n > 1 ? i / (n - 1) * 2 - 1 : 0, bx = wok.cx + u * spread, by = RING_Y + 7 * Math.sqrt(1 - u * u * 0.98);
+    const f = 0.78 + 0.17 * Math.sin(time * 9 + i * 2.3 + seed) + 0.13 * Math.sin(time * 15.7 + i * 4.1 + seed * 2);
+    const th = hgt * f * (0.72 + 0.5 * Math.abs(u)), tipX = bx + u * th * 0.62 + Math.sin(time * 7 + i * 1.7 + seed) * 5, tipY = by - th;
+    ctx.moveTo(bx - wide, by);
+    ctx.bezierCurveTo(bx - wide * 1.25, by - th * 0.45, tipX - wide * 0.15, by - th * 0.55, tipX, tipY);
+    ctx.bezierCurveTo(tipX + wide * 0.25, by - th * 0.6, bx + wide * 1.35, by - th * 0.4, bx + wide, by);
+  }
+  ctx.fill();
+}
+// On a phone that can't keep up, draw at a lower resolution instead of dropping frames.
+let slow = 0;
+function watchSpeed(ms) {
+  if (ms > 100) return;
+  slow = Math.max(0, slow + (ms > 24 ? 1 : -1));
+  if (slow > 50 && dpr > 1.25) { slow = 0; quality = dpr > 1.5 ? 1.5 : 1.25; resize(); }
+}
+function draw() {
+  const k = dpr * sc, world = () => ctx.setTransform(k, 0, 0, k, dpr * (ox + view * sc), dpr * oy);
+  const time = calm ? 0 : performance.now() / 1000, power = Math.min(1.2, flame);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  if (wallAt !== view) { wallAt = view; wall.style.transform = `translate3d(${(view - VIEW) * sc}px,0,0)`; }
+  world();
+  ctx.globalAlpha = 0.34 + 0.4 * Math.min(1, power); ctx.drawImage(halo, wok.cx - 280, STOVE_Y - 150, 560, 250);
+  // shadow of the wok on the counter
+  const drop = Math.max(0, -pose.t) / 60;
+  ctx.globalAlpha = 0.3 - 0.1 * Math.min(1, drop); ctx.fillStyle = '#10201e'; ctx.beginPath(); ctx.ellipse(wok.cx + pose.s + 14, STOVE_Y + 14, 150, 15, 0, 0, TAU); ctx.fill();
+  ctx.globalAlpha = 1;
+  const hgt = 46 + power * 74;
+  tongues(9, 96, hgt * 1.15, 15, '#e8431b', time, 0);
+  tongues(9, 90, hgt * 0.84, 12, '#ff8f1f', time, 1.3);
+  tongues(8, 84, hgt * 0.5, 8, '#ffdf6b', time, 2.1);
+  tongues(13, 90, 13, 5, '#58b4ff', time * 1.4, 0.4);
+  // the wok, turned and slid by the hand
   ctx.translate(PIV.x + pose.s, PIV.y + pose.t); ctx.rotate(pose.a); ctx.translate(-PIV.x, -PIV.y);
-  ctx.strokeStyle = '#8a929c'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(wok.cx, wok.cy, wok.R + 6, a0 - 0.02, a0 + 0.05); ctx.stroke();
-  ctx.beginPath(); ctx.arc(wok.cx, wok.cy, wok.R + 6, a1 - 0.05, a1 + 0.02); ctx.stroke();
-  ctx.restore();
+  ctx.drawImage(pan, PAN.x, PAN.y, PAN.w, PAN.h);
+  ctx.globalAlpha = 0.25 + 0.6 * Math.min(1, power); ctx.strokeStyle = '#ff8a2e'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(wok.cx, wok.cy, wok.R + 8, 1.1, 2.04); ctx.stroke(); ctx.globalAlpha = 1;
+  // rice, on screen as it is
+  const e = dpr * (ox + view * sc), f = dpr * oy;
+  for (let i = 0; i < N; i++) {
+    const c = Math.cos(ang[i]) * k, s = Math.sin(ang[i]) * k;
+    ctx.setTransform(c, s, -s, c, x[i] * k + e, y[i] * k + f);
+    ctx.drawImage(grains[col[i]][level(heat[i])], -SPAN / 2, -SPAN / 2, SPAN, SPAN);
+  }
+  world();
+  for (const p of steam) { ctx.globalAlpha = (p.dark ? 0.3 : 0.17) * Math.sin(Math.PI * p.n / p.life); if (p.dark) { ctx.fillStyle = '#2b2320'; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 0.6, 0, TAU); ctx.fill(); } else ctx.drawImage(puff, p.x - p.r, p.y - p.r, p.r * 2, p.r * 2); }
+  ctx.fillStyle = '#ffd35a';
+  for (const p of sparks) { ctx.globalAlpha = 1 - p.n / p.life; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.fill(); }
+  ctx.globalAlpha = 1;
+}
+
+// The result plate is served with the player's own grains: their real doneness, and only what stayed in the wok.
+function paintDish() {
+  const c = $('dish'), w = c.clientWidth, h = c.clientHeight; if (!w || !h) return;
+  c.width = w * dpr; c.height = h * dpr;
+  const g = c.getContext('2d'), u = Math.min(w / 420, h / 330), k = u * dpr;
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const base = () => g.setTransform(k, 0, 0, k, w * dpr / 2, h * dpr * 0.56);
+  const oval = (px, py, rx, ry, fill) => { g.fillStyle = fill; g.beginPath(); g.ellipse(px, py, rx, ry, 0, 0, TAU); g.fill(); };
+  base();
+  oval(8, 62, 192, 74, '#6d1509'); oval(0, 48, 190, 74, '#b9ad97');
+  oval(0, 42, 190, 74, gradient(g, -190, 0, 190, 0, [0, '#fffdf6'], [0.6, '#f3ead8'], [1, '#d6c9ae']));
+  g.strokeStyle = '#1b7065'; g.lineWidth = 7; g.beginPath(); g.ellipse(0, 42, 173, 65, 0, 0, TAU); g.stroke();
+  g.strokeStyle = '#f6eedd'; g.lineWidth = 2.2; g.setLineDash([9, 7]); g.beginPath(); g.ellipse(0, 42, 173, 65, 0, 0, TAU); g.stroke(); g.setLineDash([]);
+  oval(0, 45, 146, 51, '#dccfb5'); oval(0, 48, 144, 49, '#fbf5e8');
+  const inside = [], out = []; for (let i = 0; i < N; i++) (lost[i] ? out : inside).push(i);
+  const share = inside.length / N, set = sprites(Math.max(1, k));
+  const put = (i, px, py, s) => { base(); stamp(g, set[col[i]][level(heat[i])], px, py, rnd() * TAU, s); };
+  if (inside.length) {
+    const s = Math.max(0.3, Math.cbrt(share)), rx = 112 * s, ry = 36 * s, dome = 112 * s, by = 50;
+    oval(10, by + 5, rx + 8, ry + 5, '#8d7d6080');
+    const mean = inside.reduce((m, i) => m + heat[i], 0) / inside.length;
+    g.fillStyle = rgb(mix(cooked(0, mean), [70, 30, 10], 0.3));
+    g.beginPath(); g.ellipse(0, by, rx, ry, 0, 0, Math.PI); g.bezierCurveTo(-rx, by - dome * 0.8, -rx * 0.6, by - dome, 0, by - dome); g.bezierCurveTo(rx * 0.6, by - dome, rx, by - dome * 0.8, rx, by); g.fill();
+    const pile = [];
+    for (let n = 0; n < 2600 * s * s; n++) {
+      const a = rnd() * TAU, z = rnd(), q = Math.sqrt(1 - z * z), depth = Math.sin(a) * q;
+      if (depth < -0.35) continue;
+      pile.push([Math.cos(a) * q * rx, by + depth * ry - Math.pow(z, 0.9) * dome * 0.97, depth - z * 0.4, inside[n % inside.length]]);
+    }
+    pile.sort((a, b) => a[2] - b[2]);
+    for (const [px, py, , i] of pile) put(i, px, py, 1.12);
+    base(); g.save(); g.globalAlpha = 0.2; // shade away from the light
+    g.beginPath(); g.moveTo(rx * 0.35, by - dome * 0.93); g.bezierCurveTo(rx * 0.7, by - dome * 0.9, rx, by - dome * 0.7, rx, by); g.bezierCurveTo(rx * 0.95, by + ry * 0.6, rx * 0.6, by + ry * 0.9, rx * 0.2, by + ry); g.bezierCurveTo(rx * 0.75, by, rx * 0.8, by - dome * 0.5, rx * 0.35, by - dome * 0.93); g.fillStyle = '#4a1c08'; g.fill(); g.restore();
+  }
+  out.slice(0, 90).forEach((i, n) => { const a = rnd() * TAU, d = 1.02 + rnd() * 0.16; put(i, Math.cos(a) * 190 * d, 52 + Math.sin(a) * 74 * d, 1.05); });
+}
+
+// Behind the title the wok tosses a golden serving by itself. start() replaces it with raw rice.
+let demo = 0;
+function serveDemo() {
+  reset(); for (let i = 0; i < 240; i++) step(0, 0, 0, 0, 0, 0);
+  for (let i = 0; i < N; i++) heat[i] = 0.25 + Math.random() * 0.4;
+}
+serveDemo();
+function playDemo() {
+  if (calm || demo++ % 130) return;
+  if (kept() < 0.9) serveDemo();
+  toss(1.25);
 }
 
 let shift = 0, lift = 0;
 let lastF = 0, acc = 0;
 function frame(now) {
+  if (lastF) watchSpeed(now - lastF);
   acc += lastF ? Math.min(0.1, (now - lastF) / 1000) : TICK; lastF = now;
   while (acc >= TICK - 1e-6) { tick(now); acc -= TICK; }
-  draw();
+  const aim = $('start').hidden ? 0 : cw > ch ? VIEW : 0;
+  view = calm || Math.abs(aim - view) < 0.3 ? aim : view + (aim - view) * 0.12;
+  if ($('done').hidden) draw(); // the result covers the whole screen
   requestAnimationFrame(frame);
 }
 function tick(now) {
   // where the hand puts the wok this step
   let ta = 0;
+  const title = !$('start').hidden;
+  if (title) playDemo();
   const live = sensor && now - sensor.t < 500;
   if (!live && $('sensor').dataset.on === '1') {
     $('sensor').dataset.on = '0'; $('sensor').textContent = 'タッチ操作';
-    $('hint').textContent = '上下はそのまま、左ドラッグで前進、右で後退・上スワイプであおる';
+    $('hint').textContent = TOUCH_HINT;
   }
-  if (live && (classic || sensor.hasGyro)) {
+  if (!title && live && (classic || sensor.hasGyro)) {
     anim = [];
     ta = sensor.a;
   } else if (anim.length) ta = anim.shift();
@@ -733,20 +1162,22 @@ function tick(now) {
     step(a0, s0, t0, am, sm, tm); step(am, sm, tm, a1, s1, t1);
   }
   pose.a = a1; pose.s = s1; pose.t = t1;
+  decorate();
   updateDebug(now);
   let up = 0, inside = 0;
   for (let i = 0; i < N; i++) if (!lost[i]) { inside++; if (toLocal(x[i], y[i], pose.a, pose.s, pose.t)[1] < wok.cy + wok.R - TOSS_HEIGHT) up++; }
-  if (!air && up > inside * 0.2) { air = true; if (playing) tosses++; }
+  if (!air && up > inside * 0.2) { air = true; if (playing) { tosses++; showToss(); } }
   if (air && up < inside * 0.05) air = false;
   if (counting) {
     const c = Math.ceil((tCount - now) / 1000);
-    if (c > 0) $('count').textContent = c;
-    else { counting = false; playing = true; cooking = true; tEnd = now + 30000; $('count').textContent = 'あおれ！'; setTimeout(() => { if (!counting) $('count').hidden = true; }, 700); }
+    if (c > 0) showCount(String(c));
+    else { counting = false; playing = true; cooking = true; tEnd = now + 30000; showCount('あおれ！'); flame = 1.2; setTimeout(() => { if (!counting) $('count').hidden = true; }, 700); }
   }
   if (playing) {
-    const left = Math.max(0, (tEnd - now) / 1000), d = doneness();
-    $('time').textContent = left.toFixed(1); $('toss').textContent = 'あおり ' + tosses + '回'; $('keep').textContent = '鍋の中 ' + Math.round(kept() * 100) + '%';
-    $('cook').textContent = `ちょうど ${d.good}%・焦げ ${d.burnt}%`;
+    const left = Math.max(0, (tEnd - now) / 1000);
+    $('time').textContent = left.toFixed(1); showCook();
+    if (left <= 5) $('clock').className = 'tag last';
+    if (left < 25) $('hint').className = 'off';
     if (left <= 0) finish();
   }
 }

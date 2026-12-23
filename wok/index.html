@@ -85,6 +85,7 @@ const SHIFT_MAX = 60;                 // px: the farthest the wok moves up and d
 const LIFT_GAIN = 1000; // pixels per metre of vertical travel
 const STOVE_Y = H - 60;
 const UP_MAX = 6, SIDE_MAX = 2.5;      // px per substep: the fastest the rice can fly up and sideways
+const PAN_FRICTION = 0.06;             // Coulomb friction coefficient between rice and wok
 const LAUNCH = 2.2;                   // flick and stop: the rice flies off at this many times the wok's top speed in the swing
 const STICKY = 0.45;                  // raw rice is sticky and clumps; it loosens up as it cooks, fully separate at this heat
 const TICK = 1 / 60;                  // physics runs at 60 steps a second on any screen (60, 90, 120 Hz)
@@ -167,8 +168,18 @@ function step(a0, s0, t0, a1, s1, t1) {
       const inNow = -(wvx * nx + wvy * ny); // how fast the wall is pushing into the rice here
       let rx = vx[i] - wvx, ry = vy[i] - wvy;
       const vn = rx * nx + ry * ny;
-      if (vn > 0) { rx -= 1.15 * vn * nx; ry -= 1.15 * vn * ny; }
-      rx *= 0.96; ry *= 0.96; // pan friction
+      if (vn > 0) {
+        const normalImpulse = 1.15 * vn;
+        rx -= normalImpulse * nx;
+        ry -= normalImpulse * ny;
+        // Oppose sliding relative to the moving pan without reversing it.
+        const tangent = -rx * ny + ry * nx;
+        const cap = PAN_FRICTION * normalImpulse;
+        const friction = Math.max(-cap, Math.min(cap, tangent));
+        rx += friction * ny;
+        ry -= friction * nx;
+      }
+      rx *= 0.96; ry *= 0.96; // existing contact damping
       vx[i] = wvx + rx; vy[i] = wvy + ry;
       // remember the swing's top speed; once the wok slows to half of it, the rice flies off with that speed
       if (inNow > vtop[i]) vtop[i] = inNow; else vtop[i] *= 0.995;

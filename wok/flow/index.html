@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>鍋返し ｜ 中華鍋あおり</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+body{margin:0;background:#171312;color:#fff3d9;font:600 15px/1.45 system-ui,sans-serif;overflow:hidden;touch-action:none}
+canvas,section{position:fixed;inset:0;width:100%;height:100%}
+header,footer{position:fixed;left:max(16px,env(safe-area-inset-left));right:max(16px,env(safe-area-inset-right));display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{top:max(10px,env(safe-area-inset-top));pointer-events:none}
+footer{bottom:max(8px,env(safe-area-inset-bottom));pointer-events:none}
+button{pointer-events:auto;cursor:pointer;border:none;background:#46332c;color:#ffefd8;font:inherit;min-height:42px;padding:8px 18px;border-radius:12px}
+button:active{transform:translateY(2px)}
+button.hot{background:#ffc55b;color:#361d0c;box-shadow:0 4px #a95518}
+button:focus-visible{outline:3px solid white}
+b{color:#ffca68;font-size:clamp(24px,5vh,42px);font-variant-numeric:tabular-nums}
+small{font-size:12px;color:#d8b899}
+#stats{text-align:right;font-size:13px}
+#toast{position:fixed;top:6%;left:50%;transform:translateX(-50%);color:#ffda75;letter-spacing:.07em;text-shadow:0 2px 6px #120805;font-size:clamp(16px,4vh,32px);text-align:center;pointer-events:none}
+#cue{font-size:clamp(12px,3.4vh,18px);color:#ffe5c6;text-align:center}
+#track{height:4px;width:100%;position:fixed;top:0;left:0;background:#ffbb55;transform-origin:left}
+section{background:#160c09a3;display:grid;place-items:center;overflow:auto;padding:10px;z-index:2}
+[hidden]{display:none!important}
+article{width:min(470px,95vw);text-align:center;border-radius:24px;padding:clamp(14px,4vh,32px);background:linear-gradient(145deg,#42281d,#241816);border:1px solid #996147;box-shadow:0 18px 80px #0d0603aa}
+h1{font:900 clamp(36px,10vh,58px)/1.2 "Yu Mincho",serif;margin:7px 0;letter-spacing:.08em}
+p{margin:12px 0 18px;color:#f3dbc3;font-size:clamp(13px,3.6vh,17px)}
+.tag{letter-spacing:.3em;color:#ffcb7e;font-size:12px}
+.row{display:flex;justify-content:center;gap:10px}
+.row button{min-width:37%}
+#hand{font-size:13px;background:none;color:#f9cf9a;min-height:32px;padding:4px 12px;margin-top:10px}
+#turn{z-index:4;background:#201713}
+@media(max-height:370px){p{margin:6px 0 12px}#hand{margin-top:3px}footer button{font-size:12px;padding:5px 10px}#stats{font-size:11px}}
+</style>
+<canvas id="stage"></canvas>
+<div id="track" hidden></div>
+<header hidden id="hud"><div><b id="time"></b><br><small id="input"></small></div><div id="stats"><b id="toss"></b><br><span id="food"></span></div></header>
+<div id="toast"></div>
+<footer hidden id="bar"><button id="menu">メニュー</button><span id="cue"></span><button id="action">本番へ</button></footer>
+<section id="panel"><article>
+<div class="tag">中華鍋あおり　／　軽快モード</div>
+<h1 id="title">鍋返し</h1>
+<p id="guide"></p>
+<div class="row"><button id="practice">練習する</button><button class="hot" id="play">30秒勝負</button></div>
+<button id="hand">持ち手　右　⇄</button>
+</article></section>
+<section id="turn" hidden><article>スマホを横向きにしてください</article></section>
+<script>
+{
+const W = 660, H = 360;
+const G = 0.14;                       // gravity in px per substep^2 (2 substeps per frame)
+const N = 230, r = 3.3, D = r * 2;
+// the wok at rest; it is drawn and collided in its own frame, then turned and slid by the pose below
+const wok = { cx: 330, cy: 80, R: 170, rimY: 180, lipY: 150 }; // rimY: the rim on the handle side; lipY: the far side curls up higher, like a real wok
+const ARC0 = Math.asin((wok.rimY - wok.cy) / wok.R), ARC1 = Math.PI - Math.asin((wok.lipY - wok.cy) / wok.R);
+const rimAt = lx => lx < wok.cx ? wok.lipY : wok.rimY;
+const GRIP = { x: 540, y: 176 };
+const PIV = GRIP; // the renderer and the collision solver rotate around the same hand
+const STOVE_Y = H - 60;
+const UP_MAX = 7.8, SIDE_MAX = 2.5;      // px per substep: the fastest the rice can fly up and sideways
+const STICKY = 0.12;                  // raw rice is sticky and clumps; it loosens up as it cooks, fully separate at this heat
+const TICK = 1 / 60;                  // physics runs at 60 steps a second on any screen (60, 90, 120 Hz)
+const CELL = D, GX = Math.ceil(W / CELL) + 1, GY = Math.ceil(H / CELL) + 1;
+const $ = id => document.getElementById(id);
+function rot(x, y, a) { const c = Math.cos(a), s = Math.sin(a); return [x * c - y * s, x * s + y * c]; }
+function toWorld(px, py, a, s, t) { const [u, v] = rot(px - PIV.x, py - PIV.y, a); return [PIV.x + u + s, PIV.y + v + t]; }
+function toLocal(qx, qy, a, s, t) { const [u, v] = rot(qx - s - PIV.x, qy - t - PIV.y, -a); return [PIV.x + u, PIV.y + v]; }
+const pose = { a: 0, s: 0, t: 0 };
+// ---------- particles ----------
+const x = new Float32Array(N), y = new Float32Array(N), vx = new Float32Array(N), vy = new Float32Array(N);
+const lost = new Uint8Array(N), col = new Uint8Array(N), ang = new Float32Array(N), heat = new Float32Array(N);
+const HEAT = 1 / 940;                // heat gained per substep while touching the hot bottom (1 = burnt)
+let cooking = false;
+const head = new Int32Array(GX * GY), nxt = new Int32Array(N), stk = new Float32Array(N);
+
+const TOUCH = D * 1.05, COUPLE = 0.25;  // grains this close are touching; how strongly they share speed
+const STICK_R = D * 1.35;              // how close two grains must be to stick
+
+function reset() {
+  pose.a = 0; pose.s = 0; pose.t = 0;
+  let k = 0;
+  for (let yy = wok.cy + wok.R - r - 2; k < N; yy -= D * 0.95)
+    for (let xx = r; xx < W && k < N; xx += D * 0.95) {
+      const dx = xx - wok.cx, dy = yy - wok.cy;
+      if (Math.hypot(dx, dy) < wok.R - r - 1 && yy > wok.rimY - 60) {
+        x[k] = xx + Math.random(); y[k] = yy; vx[k] = vy[k] = 0;  lost[k] = 0; ang[k] = Math.random() * 3; heat[k] = 0;
+        const q = Math.random(); col[k] = q < 0.72 ? 0 : q < 0.87 ? 1 : q < 0.94 ? 2 : 3; k++;
+      }
+    }
+}
+reset();
+
+// One substep. The wok moves from pose (a0, s0, t0) to (a1, s1, t1); the rice only feels gravity and the wok's walls.
+// A grain touching the wall is carried with the wall's own speed, so when the wok stops sharply the rice keeps going.
+function step(a0, s0, t0, a1, s1, t1) {
+  const c1 = Math.cos(a1), sn1 = Math.sin(a1);
+  for (let i = 0; i < N; i++) { stk[i] = y[i] < 176 ? 0 : Math.max(0, 1 - heat[i] / STICKY); }
+  for (let i = 0; i < N; i++) {
+    vy[i] += G; vx[i] *= 0.997; vy[i] *= 0.997;
+    const sp = vx[i] * vx[i] + vy[i] * vy[i]; if (sp > 196) { const f = 14 / Math.sqrt(sp); vx[i] *= f; vy[i] *= f; }
+    if (!lost[i]) { // easy mode: a hard flick can't throw the rice out of reach
+      if (vy[i] < -UP_MAX) vy[i] = -UP_MAX;
+      if (vx[i] > SIDE_MAX) vx[i] = SIDE_MAX; else if (vx[i] < -SIDE_MAX) vx[i] = -SIDE_MAX;
+    }
+    const px = x[i], py = y[i]; x[i] += vx[i]; y[i] += vy[i];
+    if (lost[i]) continue;
+    const [lx, ly] = toLocal(x[i], y[i], a1, s1, t1);
+    const dx = lx - wok.cx, dy = ly - wok.cy, d = Math.hypot(dx, dy);
+    const rim = rimAt(lx);
+    if (ly > rim && d > wok.R - r) {
+      const [, ply] = toLocal(px, py, a0, s0, t0);
+      if (ply <= rim && d > wok.R - r * 0.5) { lost[i] = 1; continue; } // came down outside the rim
+      const nlx = dx / d, nly = dy / d, sx = wok.cx + nlx * (wok.R - r), sy = wok.cy + nly * (wok.R - r);
+      const [wx1, wy1] = toWorld(sx, sy, a1, s1, t1), [wx0, wy0] = toWorld(sx, sy, a0, s0, t0);
+      x[i] = wx1; y[i] = wy1;
+      const wvx = wx1 - wx0, wvy = wy1 - wy0;            // the wall's speed at that spot
+      const nx = nlx * c1 - nly * sn1, ny = nlx * sn1 + nly * c1; // the wall's outward normal on screen
+      // the wok stopping: the rice keeps the speed it had (that alone throws it), plus a boost so a flick-and-stop really tosses
+
+      let rx = vx[i] - wvx, ry = vy[i] - wvy;
+      const vn = rx * nx + ry * ny;
+      if (vn > 0) { rx -= 1.15 * vn * nx; ry -= 1.15 * vn * ny; }
+      rx *= 0.96; ry *= 0.96; // pan friction
+      vx[i] = wvx + rx; vy[i] = wvy + ry;
+      if (cooking) heat[i] = Math.min(1.3, heat[i] + HEAT * (0.3 + 0.7 * Math.max(0, nly))); // hottest at the bottom
+    }
+  }
+
+  // grain collisions
+  head.fill(-1);
+  for (let i = 0; i < N; i++) {
+    const cx = Math.min(GX - 1, Math.max(0, (x[i] / CELL) | 0)), cy = Math.min(GY - 1, Math.max(0, (y[i] / CELL) | 0));
+    const c = cx + cy * GX; nxt[i] = head[c]; head[c] = i;
+  }
+  for (let i = 0; i < N; i++) {
+    const cx = (x[i] / CELL) | 0, cy = (y[i] / CELL) | 0;
+    for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+      const X = cx + ox, Y = cy + oy; if (X < 0 || Y < 0 || X >= GX || Y >= GY) continue;
+      for (let j = head[X + Y * GX]; j >= 0; j = nxt[j]) if (j > i) {
+        const dx = x[j] - x[i], dy = y[j] - y[i], d2 = dx * dx + dy * dy;
+        if (d2 < D * D && d2 > 1e-6) {
+          const d = Math.sqrt(d2), p = (D - d) * 0.5, nx = dx / d, ny = dy / d;
+          x[i] -= nx * p; y[i] -= ny * p; x[j] += nx * p; y[j] += ny * p;
+          const rv = (vx[j] - vx[i]) * nx + (vy[j] - vy[i]) * ny;
+          if (rv < 0) { const imp = rv * 0.5; vx[i] += nx * imp; vy[i] += ny * imp; vx[j] -= nx * imp; vy[j] -= ny * imp; }
+        }
+        if (d2 < TOUCH * TOUCH && d2 > 1e-6) { // touching grains drag each other along, so the whole pile rides with the wok
+          const ux = (vx[j] - vx[i]) * COUPLE, uy = (vy[j] - vy[i]) * COUPLE;
+          vx[i] += ux; vy[i] += uy; vx[j] -= ux; vy[j] -= uy;
+        }
+        const st = Math.min(stk[i], stk[j]);
+        if (st > 0 && d2 < STICK_R * STICK_R && d2 > 1e-6) { // sticky rice: neighbours hold on to each other and move together
+          const d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
+          if (d > D) { const p = (d - D) * 0.12 * st; x[i] += nx * p; y[i] += ny * p; x[j] -= nx * p; y[j] -= ny * p; }
+          const k = 0.12 * st, ux = (vx[j] - vx[i]) * k, uy = (vy[j] - vy[i]) * k;
+          vx[i] += ux; vy[i] += uy; vx[j] -= ux; vy[j] -= uy;
+        }
+      }
+    }
+  }
+  // floor and walls for spilled rice
+  for (let i = 0; i < N; i++) {
+    if (x[i] < r) { x[i] = r; vx[i] *= -0.3; } else if (x[i] > W - r) { x[i] = W - r; vx[i] *= -0.3; }
+    if (y[i] > H - 16) { y[i] = H - 16; vy[i] *= -0.2; vx[i] *= 0.8; }
+    if (y[i] < -300) { y[i] = -300; vy[i] = 0; }
+
+  }
+}
+
+function kept() { let c = 0; for (let i = 0; i < N; i++) c += lost[i] ? 0 : 1; return c / N; }
+function doneness() { // share of the rice still in the pan that is raw, just right, burnt
+  let n = 0, raw = 0, good = 0, burnt = 0;
+  for (let i = 0; i < N; i++) if (!lost[i]) { n++; if (heat[i] < 0.3) raw++; else if (heat[i] <= 0.8) good++; else burnt++; }
+  n = n || 1; return { raw: Math.round(raw / n * 100), good: Math.round(good / n * 100), burnt: Math.round(burnt / n * 100) };
+}
+// ---------- drawing ----------
+const cv = $('stage'), ctx = cv.getContext('2d');
+let dpr = 1, cw = 0, ch = 0, sc = 1, ox = 0, oy = 0;
+function resize() {
+  dpr = Math.min(2, devicePixelRatio || 1); cw = innerWidth; ch = innerHeight; cv.width = cw * dpr; cv.height = ch * dpr;
+  sc = Math.min(cw / W, ch / H); ox = (cw - W * sc) / 2; oy = (ch - H * sc) / 2;
+  $('turn').hidden = !(ch > cw && matchMedia('(pointer: coarse)').matches);
+}
+addEventListener('resize', resize); resize();
+const COLS = ['#fff3d6', '#ffcf3a', '#4cbb4f', '#d9472b'];
+const LV = 8; // doneness levels drawn per ingredient: raw -> golden -> burnt
+function hex(c) { return [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); }
+function mix(a, b, t) { return a.map((v, i) => Math.round(v + (b[i] - v) * t)); }
+const PAL = COLS.map((c, ci) => Array.from({ length: LV }, (_, l) => {
+  const h = l / (LV - 1) * 1.2, base = hex(c), gold = ci === 0 ? hex('#e9b35c') : mix(base, hex('#c98a3a'), 0.4), coal = hex('#2e1a10');
+  const rgb = h < 0.55 ? mix(base, gold, h / 0.55) : mix(gold, coal, Math.min(1, (h - 0.55) / 0.55));
+  return `rgb(${rgb.join(',')})`;
+}));
+function draw() {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#17100c'; ctx.fillRect(0, 0, cw, ch);
+  ctx.setTransform(dpr * sc, 0, 0, dpr * sc, dpr * ox, dpr * oy);
+  if (hand < 0) { ctx.translate(W,0); ctx.scale(-1,1); }
+  const glow=ctx.createRadialGradient(330,292,15,330,292,390);
+  glow.addColorStop(0,'#67331c'); glow.addColorStop(0.55,'#30201b'); glow.addColorStop(1,'#17100c');
+  ctx.fillStyle=glow; ctx.fillRect(-500, -500, W+1000, H+1000);
+  ctx.strokeStyle='#ffc88312';ctx.lineWidth=1.4;
+  for(let j=0;j<3;j++){ctx.beginPath();ctx.arc(330,218,188+j*8,0,Math.PI*2);ctx.stroke()}
+  // stove: it never moves
+  ctx.fillStyle = '#231c1b'; ctx.fillRect(-200, STOVE_Y, W + 400, 160);
+  ctx.fillStyle = '#745344'; ctx.fillRect(-200, STOVE_Y, W + 400, 8);
+  ctx.fillStyle = '#1d1d20'; ctx.fillRect(wok.cx - 130, STOVE_Y - 6, 260, 8);
+  // flames
+  for (let i = 0; i < 11; i++) {
+    const fx = wok.cx - 110 + i * 22, hgt = 40 + flame * 60 + Math.sin(performance.now() / 70 + i * 1.7) * 14;
+    const g = ctx.createLinearGradient(0, STOVE_Y, 0, STOVE_Y - hgt); g.addColorStop(0, '#3d7bff'); g.addColorStop(0.25, '#ff9d1a'); g.addColorStop(1, '#ff4d0000');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(fx - 11, STOVE_Y); ctx.quadraticCurveTo(fx, STOVE_Y - hgt * 1.3, fx + 11, STOVE_Y); ctx.fill();
+  }
+  // A contracting bar shows the next catch without covering the food.
+  if(phase>=0 || frames-lastCatch<28) {
+    const fraction=phase>=0 ? clamp(1-phase/(40+power*9)) : 1;
+    ctx.strokeStyle=phase>=0?'#ffca68':'#8cf1bd';ctx.lineWidth=3;ctx.lineCap='round';
+    ctx.beginPath();ctx.moveTo(330-80*fraction,309);ctx.lineTo(330+80*fraction,309);ctx.stroke();
+  }
+  // the wok, turned and slid by the hand
+  ctx.save();
+  ctx.translate(PIV.x + pose.s, PIV.y + pose.t); ctx.rotate(pose.a); ctx.translate(-PIV.x, -PIV.y);
+  const hw = Math.sqrt(wok.R * wok.R - (wok.rimY - wok.cy) ** 2);
+  ctx.strokeStyle = '#bc6939'; ctx.lineWidth = 16; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(wok.cx + hw - 10, wok.rimY - 4); ctx.lineTo(GRIP.x + 20, GRIP.y - 10); ctx.stroke();
+  ctx.strokeStyle='#efaf69'; ctx.lineWidth=3;
+  ctx.beginPath(); ctx.moveTo(wok.cx+hw, wok.rimY-9); ctx.lineTo(GRIP.x+18,GRIP.y-15);ctx.stroke();
+  ctx.strokeStyle='#d5b996';ctx.lineWidth=5;
+  ctx.beginPath();ctx.moveTo(480,167);ctx.lineTo(483,181);ctx.stroke();
+  const a0 = ARC0, a1 = ARC1;
+  ctx.lineWidth = 9; ctx.strokeStyle = '#90949c';
+  ctx.beginPath(); ctx.arc(wok.cx, wok.cy, wok.R + 4, a0, a1); ctx.stroke();
+  const gw = ctx.createRadialGradient(wok.cx - 50, wok.cy + 100, 10, wok.cx, wok.cy + 80, 160); gw.addColorStop(0, '#30343a'); gw.addColorStop(1, '#14161a');
+  ctx.fillStyle = gw; ctx.beginPath(); ctx.arc(wok.cx, wok.cy, wok.R, a0, a1); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  // rice, on screen as it is
+  for (let c = 0; c < 4; c++) for (let l = 0; l < LV; l++) {
+    ctx.fillStyle = PAL[c][l]; ctx.beginPath();
+    for (let i = 0; i < N; i++) if (col[i] === c && Math.min(LV - 1, Math.round(heat[i] / 1.2 * (LV - 1))) === l) {
+      if (c === 0) { ctx.moveTo(x[i] + r * 1.3, y[i]); ctx.ellipse(x[i], y[i], r * 1.3, r * 0.85, ang[i], 0, 6.2832); }
+      else { ctx.rect(x[i] - r, y[i] - r, r * 2, r * 2); }
+    }
+    ctx.fill();
+  }
+  // rim highlight
+  ctx.save();
+  ctx.translate(PIV.x + pose.s, PIV.y + pose.t); ctx.rotate(pose.a); ctx.translate(-PIV.x, -PIV.y);
+  ctx.strokeStyle = '#8a929c'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(wok.cx, wok.cy, wok.R + 6, a0 - 0.02, a0 + 0.05); ctx.stroke();
+  ctx.beginPath(); ctx.arc(wok.cx, wok.cy, wok.R + 6, a1 - 0.05, a1 + 0.02); ctx.stroke();
+  ctx.restore();
+}
+
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+const smooth=t=>{t=clamp(t);return t*t*(3-2*t)};
+let hand=1, mode='menu', flame=0, frames=0, left=1800, started=false;
+let phase=-1, power=0, pending=-1, chain=0, best=0, catches=0, before=0, high=0;
+let lean=0, drag=0, finger=null, gesture=0, peak=0, stamp=null, ready=true, quiet=0, lastGyro=-1e6;
+let lastCatch=-100, wristLaunch=false, flash=0, lastFrame=null, acc=0;
+const active=()=>mode==='play'||mode==='practice';
+function instructions(){
+  const edge=hand===1?'左':'右';
+  $('guide').innerHTML='スマホを横に持ち、'+edge+'端を軽く上げて戻す。<br>米が落ちたら、次のひと振り。<br>タップや上スワイプでも遊べます。';
+  $('hand').textContent='持ち手　'+(hand===1?'右':'左')+'　⇄';
+}
+function settle(){
+  reset();
+  for(let i=0;i<180;i++)step(0,0,0,0,0,0);
+}
+function openMenu(){
+  mode='menu'; cooking=false;
+  $('bar').hidden=$('hud').hidden=$('track').hidden=true;
+  $('panel').hidden=$('hand').hidden=false;
+  $('title').textContent='鍋返し'; $('toast').textContent='';
+  $('play').textContent='30秒勝負'; instructions();
+}
+function begin(which){
+  mode=which; started=cooking=false; left=1800;
+  frames=chain=best=catches=gesture=peak=lean=drag=flash=quiet=flame=0;
+  lastCatch=-100; wristLaunch=false; phase=pending=-1; stamp=finger=null; ready=true;
+  lastFrame=null; acc=0; settle();
+  $('panel').hidden=true; $('bar').hidden=$('hud').hidden=false;
+  $('track').hidden=mode!=='play'; $('toast').textContent='';
+  $('action').textContent=mode==='play'?'やり直す':'本番へ';
+  hud();
+}
+async function enter(which){
+  if(typeof DeviceMotionEvent!=='undefined' && DeviceMotionEvent.requestPermission){
+    try {await DeviceMotionEvent.requestPermission()} catch {}
+  }
+  begin(which);
+}
+$('practice').onclick=()=>enter('practice');
+$('play').onclick=()=>enter('play');
+$('menu').onclick=openMenu;
+$('action').onclick=()=>begin('play');
+$('hand').onclick=()=>{ hand*=-1; instructions(); };
+function finish(){
+  const d=doneness();
+  openMenu();
+  $('title').textContent=catches+'回 成功';
+  $('guide').innerHTML='最長 '+best+' 連続　／　鍋に残った米 '+Math.round(kept()*100)+'%<br>食べごろ '+d.good+'%　焦げ '+d.burnt+'%';
+  $('hand').hidden=true; $('play').textContent='もう一度';
+}
+// One command per upswing. Buffer a slightly early request near the catch.
+function flick(strength){
+  if(!active()||!$("turn").hidden)return;
+  if(phase>=0){
+    if(phase>=36)pending=clamp(strength);
+    return;
+  }
+  if(frames-lastCatch>28)chain=0;
+  wristLaunch=false;
+  started=true; cooking=mode==='play'; phase=0; power=clamp(strength); high=0;
+  before=kept(); flash=0; $('toast').textContent='';
+}
+addEventListener('devicemotion',e=>{
+  const alpha=e.rotationRate?.alpha;
+  if(!Number.isFinite(alpha))return;
+  const now=performance.now();lastGyro=now;
+  if(!active()||$('turn').hidden===false)return;
+  const time=e.timeStamp||now;
+  const dt=stamp===null?1/60:(time-stamp)/1000; stamp=time;
+  if(dt<=0||dt>.12){gesture=peak=lean=0;ready=true;return}
+  const rate=clamp(-hand*alpha,-620,620);
+  // Slow changes steer the bowl. A brief coherent impulse activates the scoop.
+  lean=clamp(lean*Math.exp(-dt*3.5)+rate*dt,-14,14);
+  if(rate<18){
+    quiet+=dt;
+    if(rate < -20 || quiet>.095){gesture=peak=0;ready=true}
+  }else{
+    quiet=0;
+    if(!ready){
+      if(wristLaunch&&phase>=0&&phase<6)power=Math.max(power,clamp(.18+(rate-40)/245));
+      return;
+    }
+    gesture=gesture*Math.exp(-dt/.11)+rate*dt;
+    peak=Math.max(peak,rate);
+    if(gesture>=2.1&&peak>=40){
+      ready=false; const waiting=phase<0; flick(.18+(peak-40)/245); wristLaunch=waiting;
+    }
+  }
+});
+$('stage').addEventListener('pointerdown',e=>{
+  if(!active()||finger)return;
+  finger={id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now(),used:false};
+  $('stage').setPointerCapture(e.pointerId);
+});
+function pointer(e,ending){
+  if(!finger||finger.id!==e.pointerId)return;
+  const dx=(e.clientX-finger.x)/sc,dy=(finger.y-e.clientY)/sc;
+  drag=clamp(hand*dx,-96,96);
+  if(!finger.used&&dy>13){
+    flick(.12+dy*2.4/Math.max(24,performance.now()-finger.t));finger.used=true;
+  }
+  if(ending){
+    if(!finger.used&&Math.hypot(dx,dy)<14)flick(.48);
+    finger=null;drag=0;
+  }
+}
+$('stage').addEventListener('pointermove',e=>pointer(e,false));
+$('stage').addEventListener('pointerup',e=>pointer(e,true));
+$('stage').addEventListener('pointercancel',()=>{finger=null;drag=0});
+addEventListener('keydown',e=>{
+  if(active()&&!e.repeat&&(e.code==='Space'||e.key==='ArrowUp')){
+    e.preventDefault();flick(.48)
+  }
+});
+// Release the grounded grains in a rolling arc, with faster rise on the far side.
+// Gravity, collisions, landing and spills remain particle simulation.
+function release(){
+  for(let i=0;i<N;i++)if(!lost[i]){
+    const [u,v]=toLocal(x[i],y[i],pose.a,pose.s,pose.t);
+    if(v<130)continue;
+    const dx=(u-wok.cx)/130;
+    const rise=4.72+power*1.20-.32*dx+Math.random()*.72+clamp((218-v)/45)*.32;
+    vy[i]=-rise;
+    vx[i]=.26+.48*dx+(Math.random()-.5)*(1.25+power*1.2);
+  }
+}
+function tick(){
+  if(!active())return;
+  frames++;
+  if(performance.now()-lastGyro>110)lean*=.86;
+  const p=phase;
+  const lift=p<0?0:smooth(p/7)*(1-smooth((p-8)/17));
+  const reach=p<0?0:-22*smooth(p/5)+39*smooth((p-5)/12)-17*smooth((p-20)/23);
+  const tilt=clamp(lean*.007,-.085,.085);
+  const angle=tilt*(1-lift)+(.13+.065*power)*lift;
+  const a=pose.a+clamp(angle-pose.a,-.045,.045);
+  const s=pose.s+clamp((drag+reach-pose.s)*.44,-8,8);
+  const t=-7*lift;
+  const am=(pose.a+a)/2,sm=(pose.s+s)/2,tm=(pose.t+t)/2;
+  step(pose.a,pose.s,pose.t,am,sm,tm);step(am,sm,tm,a,s,t);
+  pose.a=a;pose.s=s;pose.t=t;
+  flame=.16+.82*lift;
+  if(p===7)release();
+  if(p>=0){
+    let up=0;
+    for(let i=0;i<N;i++)if(!lost[i]&&y[i]<157)up++;
+    high=Math.max(up,high);
+    phase++;
+    if((p>37&&up<N*.05)||p>65){
+      const caught=high>before*N*.3&&before>0&&kept()>=before*.90;
+      if(caught){lastCatch=frames;catches++;chain++;best=Math.max(best,chain)}
+      else chain=0;
+      $('toast').textContent=caught?(chain>1?chain+' 連続！':'ナイス！'):'鍋を真ん中へ';
+      flash=24;phase=-1;
+      if(pending>=0){const next=pending;pending=-1;flick(next)}
+    }
+  }
+  if(flash&&!--flash)$('toast').textContent='';
+  if(mode==='play'&&started&&--left<=0){finish();return}
+  if(kept()<0.08){if(mode==='play')finish();else begin('practice');return}
+  if(frames%3===0)hud();
+}
+function hud(){
+  const live=performance.now()-lastGyro<400;
+  $('time').textContent=mode==='practice'?'練習':(left/60).toFixed(1)+' 秒';
+  $('input').textContent=live?'手首 ＋ タッチ':'タッチ ／ スペース';
+  $('track').style.transform='scaleX('+left/1800+')';
+  $('toss').textContent=catches+' 回';
+  $('food').textContent='鍋の中 '+Math.round(kept()*100)+'%'+(mode==='practice'?'':' ・ 食べごろ '+doneness().good+'%');
+  const action=live?(hand===1?'左':'右')+'端をクイッと上げる':'タップであおる';
+  $('cue').textContent=!started ? action+(mode==='play'?'と開始':'') :
+    phase<0 ? (frames-lastCatch<=28?'今！　次のひと振り':action) : phase<24?'鍋を戻す':'受け止める';
+  $('cue').style.color=phase<0&&frames-lastCatch<=28?'#8cf1bd':'#ffe5c6';
+}
+function frame(now){
+  if(active()&&!document.hidden&&$('turn').hidden){
+    acc+=lastFrame===null?TICK:Math.min(.10,(now-lastFrame)/1000);
+    while(acc>=TICK-1e-7){tick();acc-=TICK}
+    draw()
+  }else if(lastFrame===null)draw();
+  lastFrame=now;requestAnimationFrame(frame)
+}
+document.addEventListener('visibilitychange',()=>{lastFrame=stamp=null;gesture=lean=0;finger=null;drag=0});
+addEventListener('resize',()=>{lastFrame=null});
+settle();openMenu();requestAnimationFrame(frame);
+
+}
+</script>
+</html>

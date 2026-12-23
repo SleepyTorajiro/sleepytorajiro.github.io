@@ -15,8 +15,9 @@ header{position:fixed;top:0;left:0;right:0;padding:12px 16px;display:flex;justif
 h1{margin:0;font-size:20px;line-height:1.2}
 #hud{text-align:right;font-variant-numeric:tabular-nums;color:var(--sub);font-size:14px}
 #hud b{display:block;font-size:26px;color:var(--ink);line-height:1.1}
-#retry{position:fixed;left:12px;top:44px;padding:6px 14px;min-height:36px;font-size:14px;background:#ffffff22;color:var(--ink)}
-#retry[hidden]{display:none}
+#retry,#center{position:fixed;left:12px;top:44px;padding:6px 14px;min-height:36px;font-size:14px;background:#ffffff22;color:var(--ink)}
+#center{left:118px}
+#retry[hidden],#center[hidden]{display:none}
 #count{position:fixed;inset:0;display:grid;place-items:center;font-size:96px;font-weight:800;color:var(--acc);text-shadow:0 4px 24px #000a;pointer-events:none}
 #count[hidden]{display:none}
 #hint{position:fixed;left:0;right:0;bottom:14px;text-align:center;color:var(--sub);font-size:14px;pointer-events:none;padding:0 16px}
@@ -35,6 +36,7 @@ button:focus-visible,.btn:focus-visible{outline:3px solid var(--ink);outline-off
 <canvas id="stage"></canvas>
 <header><h1>中華鍋あおり</h1><div id="hud"><b id="time">30.0</b><span id="toss">あおり 0回</span><br><span id="keep">鍋の中 100%</span><br><span id="cook">ちょうど 0%・焦げ 0%</span><br><span id="sensor">傾きセンサー: なし</span></div></header>
 <button id="retry" hidden>やり直す</button>
+<button id="center" hidden>鍋を中央へ</button>
 <div id="count" hidden>3</div>
 <p id="hint">上にスワイプしてあおる・左右にドラッグで前後</p>
 <section class="card" id="turn" hidden><div><h2>横向きにしてください</h2><p>中華鍋は横持ちで遊びます。画面の自動回転がオフなら、オンにしてください。</p></div></section>
@@ -67,7 +69,7 @@ const SLIDE_MAX = 140, SLIDE_GAIN = 1450;
 const DEAD_ZONE = 0.35; // m/s²
 const clean = a => Math.sign(a) * Math.max(0, Math.min(12, Math.abs(a) - DEAD_ZONE));
 const SHIFT_GAIN = 1000;              // px of slide per meter the hand moves (the wok is about 35 cm across)
-const SPRING_W = 2 * Math.PI * 0.8, SPRING_Z = 1; // the slide drifts back to the middle only slowly (accelerometers can't hold a position)
+const SPRING_W = 2 * Math.PI * 0.8, SPRING_Z = 1; // vertical movement only
 const STOVE_Y = H - 60;
 const UP_MAX = 6, SIDE_MAX = 2.5;      // px per substep: the fastest the rice can fly up and sideways
 const LAUNCH = 2.2;                   // flick and stop: the rice flies off at this many times the wok's top speed in the swing
@@ -211,43 +213,50 @@ const bias = { x: 0, y: 0 };
 let gzlp = null;
 const sens = { n: 0, t: 0 }, LOOKAHEAD = 0.012;
 // Horizontal strokes use sensor time so each braking sample is applied once.
-const slide = { x: 0, v: 0, quiet: 0, active: 0 };
+// Position survives a stop. Only a new round or an explicit reset centers it.
+const slide = { x: 0, v: 0, quiet: 0, elapsed: 0, endX: 0, endT: 0 };
+function stopSlide() {
+  slide.v = slide.quiet = slide.elapsed = 0;
+}
 function resetSlide() {
-  slide.x = slide.v = slide.quiet = slide.active = 0;
+  stopSlide();
+  slide.x = 0;
+}
+function clipSlide(x) {
+  return Math.max(-SLIDE_MAX, Math.min(SLIDE_MAX, x));
 }
 function updateSlide(a, dt) {
-  const moving = Math.abs(a) > (slide.active ? 0.18 : 0.45);
-  if (moving) {
-    slide.quiet = 0;
-    slide.active += dt;
-  } else {
-    slide.quiet += dt;
-    a = 0;
-  }
-  // A short coast allows constant-speed travel. Then hold before recentering.
-  if (slide.quiet >= 0.08) {
-    slide.v = slide.active = 0;
-    if (slide.quiet > 0.4) slide.x *= Math.exp(-dt / 0.24);
+  if (dt <= 0) return;
+  const moving = Math.abs(a) > (slide.elapsed ? 0.14 : 0.30);
+  if (!moving && !slide.elapsed) return;
+  slide.quiet = moving ? 0 : slide.quiet + dt;
+  if (slide.quiet >= 0.10) {
+    // At rest the final velocity is zero. Remove the displacement caused
+    // by a small constant acceleration error over the measured stroke.
+    const correction = 0.5 * slide.v * slide.endT * SLIDE_GAIN;
+    slide.x = clipSlide(slide.endX - Math.max(-10, Math.min(10, correction)));
+    stopSlide();
     return;
   }
-  if (!slide.active) return;
-  // Bound sustained tilt errors without cancelling the braking part of a stroke.
-  if (slide.active > 0.65) {
-    slide.v = 0;
-    slide.x *= Math.exp(-dt / 0.24);
-    return;
-  }
+  // Do not integrate a persistent tilt error indefinitely.
+  if (slide.elapsed > 0.85) { slide.v = 0; return; }
+  slide.elapsed += dt;
   const v = slide.v;
-  slide.v = Math.max(-1.6, Math.min(1.6, v + Math.max(-18, Math.min(18, a)) * dt));
-  if (v * a < 0 && (v * slide.v <= 0 || Math.abs(slide.v) < 0.012)) {
-    slide.active = dt; // allow another stroke without a pause
+  const accel = moving ? Math.max(-18, Math.min(18, a)) : 0;
+  slide.v = Math.max(-1.6, Math.min(1.6, v + accel * dt));
+  if (v * accel < 0 && (v * slide.v <= 0 || Math.abs(slide.v) < 0.012)) {
     if (Math.abs(slide.v) < 0.012) slide.v = 0;
+    // Consecutive strokes can reverse without a stationary interval.
+    if (slide.elapsed > 0.4) slide.elapsed = dt;
   }
-  const dx = (v + slide.v) * 0.5 * dt * SLIDE_GAIN;
-  slide.x = Math.max(-SLIDE_MAX, Math.min(SLIDE_MAX, slide.x + dx));
+  slide.x = clipSlide(slide.x + (v + slide.v) * 0.5 * dt * SLIDE_GAIN);
+  if (moving) {
+    slide.endX = slide.x;
+    slide.endT = slide.elapsed;
+  }
 }
 function resetMotion() {
-  resetSlide();
+  stopSlide();
   sensor = motionSign = psi0 = gzlp = gcal.prev = null;
   lastT = 0; grav.ok = false;
   bias.x = bias.y = 0;
@@ -295,7 +304,7 @@ addEventListener('devicemotion', e => {
   // the hand's own acceleration (m/s^2): what the accelerometer reads minus gravity, turned from the phone's axes to the room's
   const [mx, my] = rot(gin * grav.x - ax, gin * grav.y - ay, turn);
   // Estimate bias only while quiet. Do not learn the braking pulse of a push.
-  if (Math.abs(w) < 0.15 && Math.hypot(mx, my) < 0.8) {
+  if (!slide.elapsed && Math.abs(w) < 0.15 && Math.hypot(mx, my) < (counting ? 0.8 : 0.3)) {
     const k = Math.min(1, dt / (counting ? 0.15 : 1.2));
     bias.x += (mx - bias.x) * k; bias.y += (my - bias.y) * k;
   }
@@ -307,7 +316,7 @@ addEventListener('devicemotion', e => {
   const ahead = turn - Math.max(-0.035, Math.min(0.035, w * LOOKAHEAD));
   if (playing) {
     const elapsed = sensor ? (now - sensor.t) / 1000 : dt;
-    if (elapsed > 0.08) resetSlide();
+    if (elapsed > 0.08) stopSlide();
     else updateSlide((mx - bias.x) * (0.25 + 0.75 * steady), Math.max(0, elapsed));
   }
   sensor = { a: limit(ahead, ahead > 0 ? TILT_MAX : -TILT_MIN), turn, spin,
@@ -347,7 +356,7 @@ function toss(s = 1) {
   for (let i = 1; i <= 7; i++) anim.push(top * i / 7);       // flick up
   for (let i = 1; i <= 30; i++) anim.push(top * (0.5 + 0.5 * Math.cos(Math.PI * i / 30))); // ease back down
 }
-addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+addEventListener('pointerdown', e => { if (e.target?.closest?.('button, a')) return; drag = { x: e.clientX, y: e.clientY, t: performance.now() }; });
 addEventListener('pointermove', e => {
   if (!drag) return;
   if (drag.y - e.clientY > 30 && performance.now() - drag.t < 400) { toss(); drag.y = -1e9; }
@@ -360,12 +369,13 @@ async function askMotion() { try { if (typeof DeviceMotionEvent !== 'undefined' 
 // ---------- game ----------
 let playing = false, counting = false, tCount = 0, tEnd = 0, tosses = 0, air = false, flame = 0;
 function start() {
-  resetMotion(); drag = null; dragShift = 0;
+  resetMotion(); resetSlide(); drag = null; dragShift = 0;
   reset(); for (let i = 0; i < 240; i++) step(0, 0, 0, 0, 0, 0);
   tosses = 0; air = false; playing = false; cooking = false; counting = true; tCount = performance.now() + 3000;
-  $('start').hidden = true; $('done').hidden = true; $('retry').hidden = false; $('count').hidden = false; $('count').textContent = '3';
+  $('start').hidden = true; $('done').hidden = true; $('center').hidden = $('retry').hidden = false; $('count').hidden = false; $('count').textContent = '3';
   $('time').textContent = '30.0';
 }
+$('center').addEventListener('click', resetSlide);
 $('retry').addEventListener('click', e => { e.stopPropagation(); start(); });
 $('go').addEventListener('click', async () => {
   await askMotion();
@@ -380,7 +390,7 @@ function doneness() { // share of the rice still in the pan that is raw, just ri
   n = n || 1; return { raw: Math.round(raw / n * 100), good: Math.round(good / n * 100), burnt: Math.round(burnt / n * 100) };
 }
 function finish() {
-  playing = false; cooking = false; $('retry').hidden = true;
+  playing = false; cooking = false; $('center').hidden = $('retry').hidden = true;
   const k = Math.round(kept() * 100), d = doneness();
   const t = k < 60 ? '床がチャーハン' : d.burnt >= 30 ? '真っ黒チャーハン' : d.raw >= 50 ? '生焼けチャーハン' : d.good >= 70 && tosses >= 20 ? '中華の鉄人' : d.good >= 50 ? 'パラパラ' : 'まだら焼き';
   $('title').textContent = t; $('res').textContent = 'ちょうど良い ' + d.good + '%';
@@ -479,7 +489,7 @@ function tick(now) {
     const ww = SPRING_W * SPRING_W, dmp = 2 * SPRING_Z * SPRING_W;
     // Interpolate the measured position at physics rate, including low-rate sensors.
     const rm = room(ta);
-    const raw = live && now - sensor.t < 100 ? slide.x : 0;
+    const raw = slide.x;
     const target = limit(raw, raw < 0 ? -rm.sl : rm.sr);
     shift += (target + dragShift - shift) * (1 - Math.exp(-dtf / 0.025));
     liftV += (SHIFT_GAIN * hy - ww * lift - dmp * liftV) * dtf; lift += liftV * dtf;

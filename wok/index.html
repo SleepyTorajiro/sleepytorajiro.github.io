@@ -55,7 +55,7 @@ button:focus-visible,.btn:focus-visible{outline:3px solid var(--ink);outline-off
 <section class="card" id="turn" hidden><div><h2>横向きにしてください</h2><p>中華鍋は横持ちで遊びます。画面の自動回転がオフなら、オンにしてください。</p></div></section>
 <section class="card" id="start"><div>
 <h2>チャーハンをあおれ</h2>
-<p>スマホを横向きにし、画面をこちらに向けて右端を握ります。カウント中は水平に。左端をクイッと上げて止め、ゆっくり戻します。左に押すと前進、右に引くと後退します。</p>
+<p>スマホを横向きにし、画面をこちらに向けて右端を握ります。カウント中は水平に持って静止。左端をクイッと上げて止め、ゆっくり戻します。左に押すと前進、右に引くと後退します。</p>
 <button id="go">火をつける</button>
 </div></section>
 <section class="card" id="done" hidden><div>
@@ -279,7 +279,27 @@ function updateSlide(a, dt) {
     slide.endT = slide.elapsed;
   }
 }
+// Screen-normal gyro only. No accelerometer input enters this angle or its bias.
+const gyro = { turn: 0, bias: 0, samples: 0, quiet: 0 };
+function integrateGyro(alpha, dt) {
+  if (!Number.isFinite(alpha)) { gyro.quiet = 0; return 0; }
+  if (counting) {
+    gyro.turn = 0;
+    if (Math.abs(alpha) < 2) {
+      gyro.samples++;
+      gyro.bias += (alpha - gyro.bias) / gyro.samples;
+    }
+    return 0;
+  }
+  const rate = alpha - gyro.bias; // degrees per second
+  gyro.quiet = Math.abs(rate) < 0.35 ? gyro.quiet + dt : 0;
+  if (gyro.quiet > 0.5) gyro.bias += rate * dt * 0.5;
+  const w = Math.abs(rate) < 0.15 ? 0 : rate * Math.PI / 180;
+  if (playing) gyro.turn = wrap(gyro.turn - w * dt);
+  return w;
+}
 function resetMotion() {
+  gyro.turn = gyro.bias = gyro.samples = gyro.quiet = 0;
   stopSlide();
   sensor = motionSign = psi0 = gzlp = gcal.prev = null;
   lastT = 0; grav.ok = false;
@@ -288,26 +308,17 @@ function resetMotion() {
   gcal.c = 0; gcal.k = Math.PI / 180;
 }
 const grav = { x: 0, y: 1, ok: false };
-addEventListener('devicemotion', e => {
-  const g = e.accelerationIncludingGravity;
-  if (!g || !Number.isFinite(g.x) || !Number.isFinite(g.y)) return;
-  const oa = (screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI / 180;
-  if (oa !== lastOrientation || (lastT && performance.now() - lastT > 500)) {
-    lastOrientation = oa; resetMotion();
-  }
+// Gravity estimation is used for translation and the optional legacy mode.
+function estimateMotion(g, oa, rr, dt, gyroW, hasGyro) {
+  if (!Number.isFinite(g.x) || !Number.isFinite(g.y)) return null;
   if (motionSign === null) { const [, sy] = rot(-g.x, g.y, -oa); motionSign = Math.abs(sy) > 3 ? Math.sign(sy) : 1; }
   const [ax, ay] = rot(-g.x * motionSign, g.y * motionSign, -oa);   // device axes to screen axes: points "down" at rest
-  // gyro: rotationRate.alpha is deg/s, counterclockwise as you look at the screen
-  const now = performance.now(), rr = e.rotationRate || {};
-  const dt = lastT ? Math.max(0.008, Math.min(0.05, (now - lastT) / 1000)) : 0.016; lastT = now;
   // Gravity's share in the screen plane is less than 9.8 when the screen leans back (the rest goes through the screen),
   // so take its size from the slowly changing part of the through-screen reading.
   const gz = g.z || 0; gzlp = gzlp === null ? gz : gzlp + (gz - gzlp) * Math.min(1, dt / 0.5);
   const gin = Math.max(2, Math.sqrt(Math.max(0, 96.04 - gzlp * gzlp)));
-  const w = gyroRate(rr, ax, ay, dt, gin);
-  // sensor health, shown in the corner: events per second, and whether the phone has a gyro at all
-  sens.n++;
-  const hasGyro = Number.isFinite([rr.alpha, rr.beta, rr.gamma][gcal.c]);
+  const w = classic ? gyroRate(rr, ax, ay, dt, gin) : gyroW;
+  if (classic) hasGyro = Number.isFinite([rr.alpha, rr.beta, rr.gamma][gcal.c]);
   // which way is down: follow the gyro, and slowly correct toward the accelerometer
   if (!grav.ok) { const l = Math.hypot(ax, ay) || 1; grav.x = ax / l; grav.y = ay / l; grav.ok = true; }
   else {
@@ -321,7 +332,7 @@ addEventListener('devicemotion', e => {
     grav.x += (ax / l - grav.x) * k; grav.y += (ay / l - grav.y) * k;
     const m = Math.hypot(grav.x, grav.y) || 1; grav.x /= m; grav.y /= m;
   }
-  // how far the phone has turned since the game started (1:1, no drift)
+  // Gravity-relative frame for horizontal acceleration and classic mode.
   const psi = Math.atan2(grav.y, grav.x);
   if (psi0 === null) psi0 = psi;
   const turn = -wrap(psi - psi0);
@@ -333,20 +344,39 @@ addEventListener('devicemotion', e => {
     if (classic || counting || (!slide.elapsed && Math.hypot(mx, my) < START_A)) bias.x += (mx - bias.x) * k;
     bias.y += (my - bias.y) * k;
   }
-  // A wrist flick also accelerates the phone around the grip. Attenuate this
-  // translation, especially vertically, as the pivot already raises the bowl.
-  const spin = Math.max(Math.abs(w), sensor ? Math.abs(wrap(turn - sensor.turn)) / dt : 0);
+  return { mx, my, w, turn, hasGyro };
+}
+addEventListener('devicemotion', e => {
+  const g = e.accelerationIncludingGravity || {}, rr = e.rotationRate || {};
+  const oa = (screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI / 180;
+  if (oa !== lastOrientation || (lastT && performance.now() - lastT > 500)) {
+    lastOrientation = oa; resetMotion();
+  }
+  const now = performance.now();
+  const elapsed = lastT ? (now - lastT) / 1000 : 0;
+  lastT = now;
+  const gyroDt = elapsed > 0 && elapsed <= 0.1 ? elapsed : 0;
+  const dt = classic ? (elapsed ? Math.max(0.008, Math.min(0.05, elapsed)) : 0.016) : gyroDt;
+  const alphaOK = Number.isFinite(rr.alpha);
+  const gyroW = classic ? 0 : integrateGyro(rr.alpha, gyroDt);
+  const motion = estimateMotion(g, oa, rr, dt, gyroW, alphaOK);
+  const hasGyro = classic && motion ? motion.hasGyro : alphaOK;
+  const turn = classic && motion ? motion.turn : gyro.turn;
+  const w = classic && motion ? motion.w : gyroW;
+  const mx = motion?.mx ?? 0;
+  sens.n++;
+  const spin = Math.max(Math.abs(w), sensor && dt > 0 ? Math.abs(wrap(turn - sensor.turn)) / dt : 0);
   // Include deceleration at the instant the wrist stops.
   const steady = 1 / (1 + (Math.max(spin, sensor?.spin ?? 0) / 1.2) ** 2);
   const ahead = turn - Math.max(-0.035, Math.min(0.035, w * LOOKAHEAD));
   // Keep the braking pulse and the return of the wrist in the same channel.
   if (playing && spin > 0.65) flickUntil = now + 100;
   const flick = classic || now < flickUntil;
-  const hx = (flick ? clean(mx - bias.x) : mx - bias.x) * (0.25 + 0.75 * steady);
+  const hx = !motion ? 0 : (flick ? clean(mx - bias.x) : mx - bias.x) * (0.25 + 0.75 * steady);
   if (playing && flick) stopSlide();
   if (playing && !flick) {
     const elapsed = sensor ? (now - sensor.t) / 1000 : dt;
-    if (elapsed > 0.08) stopSlide();
+    if (!motion || elapsed > 0.08) stopSlide();
     else updateSlide(hx, Math.max(0, elapsed));
     if (Math.abs(slide.v) > 0.025) {
       lastDirection = slide.v > 0 ? '後退 →' : '← 前進';
@@ -354,12 +384,12 @@ addEventListener('devicemotion', e => {
     }
   }
   sensor = { a: limit(ahead, ahead > 0 ? TILT_MAX : -TILT_MIN), turn, spin, flick, hx, mx, w, hasGyro, xyz: [g.x, g.y, g.z],
-    hy: clean(my - bias.y) * steady, t: now };
+    hy: classic && motion ? clean(motion.my - bias.y) * steady : 0, t: now };
   if (now - sens.t > 1000) { $('sensor').textContent = `センサー ${Math.round(sens.n * 1000 / (now - sens.t))}回/秒・ジャイロ${hasGyro ? 'あり' : 'なし'}`; sens.n = 0; sens.t = now; }
   if ($('sensor').dataset.on !== '1') {
     $('sensor').dataset.on = '1'; sens.t = now; sens.n = 0;
-    $('sensor').textContent = '傾きセンサー: ON';
-    $('hint').textContent = '右端を握り、左端を上げて止める・左に押して前進、右に引いて後退';
+    $('sensor').textContent = classic ? '初回設定' : hasGyro ? '鍋振り：ジャイロ' : '鍋振り：スワイプ';
+    $('hint').textContent = !classic && !hasGyro ? '上にスワイプしてあおる' : '右端を握り、左端を上げて止める・左に押して前進、右に引いて後退';
   }
 });
 // The gyro's turn in the screen plane. By the spec it is rotationRate.alpha in deg/s, but phones differ
@@ -397,7 +427,7 @@ function updateDebug(now) {
   const signed = (v, n = 1) => Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(n) : '―';
   const fresh = sensor && now - sensor.t < 100;
   const edge = Math.abs(pose.s) >= SLIDE_MAX - 2;
-  const state = counting ? '準備中' : !fresh ? '入力なし' : !classic && sensor.flick ? '鍋振り' : edge ? (pose.s > 0 ? '右端' : '左端') :
+  const state = counting ? '準備中' : !fresh ? '入力なし' : !classic && !sensor.hasGyro ? '上スワイプであおる' : !classic && sensor.flick ? '鍋振り' : edge ? (pose.s > 0 ? '右端' : '左端') :
     classic ? '初回設定' : Math.abs(slide.v) > 0.025 ? lastDirection : slide.elapsed > 0.85 ? '補正待ち' :
     now - lastMove < 900 ? '直前 ' + lastDirection : '停止';
   $('marker').style.left = (50 + 50 * pose.s / SLIDE_MAX) + '%';
@@ -410,7 +440,7 @@ function updateDebug(now) {
   $('values').textContent = '左右加速度 ' + signed(sensor.mx,2) + ' → 補正後 ' + signed(sensor.hx,2) +
     ' m/s²　推定速度 ' + signed((sensor.flick ? 0 : slide.v) + swayV / 1800,2) + ' m/s';
   $('axes').textContent = '重力込み XYZ ' + sensor.xyz.map(v => signed(v)).join(' / ') +
-    ' m/s²　傾き ' + signed(sensor.turn * 180 / Math.PI) + '°　回転 ' +
+    (classic ? ' m/s²　傾き ' : ' m/s²　ジャイロ角 ') + signed(sensor.turn * 180 / Math.PI) + '°　回転 ' +
     (sensor.hasGyro ? signed(sensor.w * 180 / Math.PI,0) + '°/s' : 'なし');
 }
 // touch fallback: swipe up to flick the wok, drag sideways to slide it
@@ -440,7 +470,18 @@ function start() {
   $('start').hidden = true; $('done').hidden = true; $('debugToggle').hidden = $('center').hidden = $('retry').hidden = false; showDebug(); $('count').hidden = false; $('count').textContent = '3';
   $('time').textContent = '30.0';
 }
-$('center').addEventListener('click', resetSlide);
+if (!classic) $('center').textContent = '基準リセット';
+$('center').addEventListener('click', () => {
+  resetSlide();
+  if (!classic) {
+    gyro.turn = gyro.quiet = 0;
+    psi0 = null;
+    grav.ok = false;
+    lastT = 0;
+    sensor = null;
+    anim = [];
+  }
+});
 $('retry').addEventListener('click', e => { e.stopPropagation(); start(); });
 $('go').addEventListener('click', async () => {
   await askMotion();
@@ -541,7 +582,8 @@ function tick(now) {
     $('sensor').dataset.on = '0'; $('sensor').textContent = 'タッチ操作';
     $('hint').textContent = '上にスワイプしてあおる・左右にドラッグで前後';
   }
-  if (live) {
+  if (live && (classic || sensor.hasGyro)) {
+    anim = [];
     ta = sensor.a;
     const fresh = now - sensor.t < 80;
     if (fresh) { hy = sensor.hy; if (sensor.flick) hx = sensor.hx; }
@@ -561,7 +603,10 @@ function tick(now) {
     swayV += (1800 * hx - ww * sway - dmp * swayV) * dtf;
     sway += swayV * dtf;
     shift = sway + (classic ? dragShift : base + (target + dragShift - base) * (1 - Math.exp(-dtf / 0.025)));
-    liftV += (SHIFT_GAIN * hy - ww * lift - dmp * liftV) * dtf; lift += liftV * dtf;
+    if (classic) {
+      liftV += (SHIFT_GAIN * hy - ww * lift - dmp * liftV) * dtf;
+      lift += liftV * dtf;
+    }
     // the wok stops at the edge of the screen (a hard stop, like hitting the end of your reach)
     if (shift < rm.sl || shift > rm.sr) {
       const bounded = Math.max(rm.sl, Math.min(rm.sr, shift));
@@ -570,7 +615,8 @@ function tick(now) {
       shift = bounded;
       swayV = 0;
     }
-    if (lift < rm.tu) { lift = rm.tu; liftV = Math.max(0, liftV); } else if (lift > rm.td) { lift = rm.td; liftV = Math.min(0, liftV); }
+    if (!classic) lift = 0;
+    else if (lift < rm.tu) { lift = rm.tu; liftV = Math.max(0, liftV); } else if (lift > rm.td) { lift = rm.td; liftV = Math.min(0, liftV); }
   }
   const a0 = pose.a, s0 = pose.s, t0 = pose.t, a1 = ta, s1 = shift, t1 = lift;
   const dyn = Math.min(1, Math.abs(a1 - a0) * 8 + Math.hypot(s1 - s0, t1 - t0) / 6);

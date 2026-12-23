@@ -75,15 +75,16 @@ const G = 0.17;                       // gravity in px per substep^2 (2 substeps
 const N = 230, r = 3.3, D = r * 2;
 // the wok at rest; it is drawn and collided in its own frame, then turned and slid by the pose below
 const wok = { cx: 330, cy: 88, R: 192, rimY: 180, lipY: 150 }; // rimY: the rim on the handle side; lipY: the far side curls up higher, like a real wok
-const TOSS_HEIGHT = 90; // Measure tosses from the bottom, independent of rim depth.
+const TOSS_HEIGHT = 80; // Measure tosses from the bottom, independent of rim depth.
 const ARC0 = Math.asin((wok.rimY - wok.cy) / wok.R), ARC1 = Math.PI - Math.asin((wok.lipY - wok.cy) / wok.R);
 const rimAt = lx => lx < wok.cx ? wok.lipY : wok.rimY;
-const handleStart = wok.cx + Math.sqrt(wok.R ** 2 - (wok.rimY - wok.cy) ** 2) - 10;
-const GRIP = { x: 560, y: wok.rimY - 4 };
-const PIV = GRIP; // the renderer and the collision solver rotate around the same hand
+const handleStart = { x: wok.cx + Math.sqrt(wok.R ** 2 - (wok.rimY - wok.cy) ** 2) - 10, y: wok.rimY - 4 };
+const handleEnd = { x: 580, y: handleStart.y - 10 };
+// The hand rotates the drawn handle and the physical wall about the same midpoint.
+const PIV = { x: (handleStart.x + handleEnd.x) / 2, y: (handleStart.y + handleEnd.y) / 2 };
 const TILT_MAX = 40 * Math.PI / 180, TILT_MIN = -TILT_MAX; // ±40 degrees
 const SLIDE_MAX = 140, SLIDE_GAIN = 1450;
-const SHIFT_MAX = 60;                 // px of vertical input, before screen-edge correction
+const SHIFT_MAX = 60;                 // px of vertical hand travel
 const LIFT_GAIN = 1000; // pixels per metre of vertical travel
 const STOVE_Y = H - 60;
 const UP_MAX = 6, SIDE_MAX = 2.5;      // px per substep: the fastest the rice can fly up and sideways
@@ -95,7 +96,9 @@ function limit(t, lim) { // follows the hand 1:1, and only eases off near the ed
   return Math.sign(t) * (k + (lim - k) * Math.tanh((m - k) / (lim - k)));
 }
 const STICK_R = D * 1.08;              // maximum range of grain cohesion
-const CELL = STICK_R, GX = Math.ceil(W / CELL) + 1, GY = Math.ceil(H / CELL) + 1;
+// A tilted wok can extend above or below the unscaled viewport.
+const GRID_PAD = 300;
+const CELL = STICK_R, GX = Math.ceil(W / CELL) + 1, GY = Math.ceil((H + 2 * GRID_PAD) / CELL) + 1;
 const $ = id => document.getElementById(id);
 function rot(x, y, a) { const c = Math.cos(a), s = Math.sin(a); return [x * c - y * s, x * s + y * c]; }
 function wrap(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
@@ -109,20 +112,24 @@ for (let i = 0; i <= 32; i++) {
   const th = ARC0 + (ARC1 - ARC0) * i / 32;
   OUTLINE.push([wok.cx + (wok.R + 4) * Math.cos(th), wok.cy + (wok.R + 4) * Math.sin(th)]);
 }
-OUTLINE.push([handleStart, wok.rimY - 4], [GRIP.x + 20, GRIP.y - 10]);
-function room(a) {
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (const [px, py] of OUTLINE) {
-    const [qx, qy] = toWorld(px, py, a, 0, 0);
-    x0 = Math.min(x0, qx); x1 = Math.max(x1, qx);
-    y0 = Math.min(y0, qy); y1 = Math.max(y1, qy);
+OUTLINE.push([handleStart.x, handleStart.y], [handleEnd.x, handleEnd.y]);
+// Use fixed travel limits so a change in angle never translates the hand.
+const reach = Math.hypot(PIV.x - wok.cx, PIV.y - wok.cy) + wok.R + 10;
+const travel = {
+  sl: Math.max(-SLIDE_MAX, reach - PIV.x),
+  sr: Math.min(SLIDE_MAX, W - PIV.x - Math.hypot(handleEnd.x - PIV.x, handleEnd.y - PIV.y) - 10)
+};
+// Only the view scales, anchored at the hand. Physics stays in world coordinates.
+function viewScale(a, t) {
+  const c = Math.cos(a), sn = Math.sin(a);
+  let up = 0, down = 0;
+  for (const [x, y] of OUTLINE) {
+    const dy = (x - PIV.x) * sn + (y - PIV.y) * c;
+    up = Math.max(up, -dy);
+    down = Math.max(down, dy);
   }
-  const pad = 10; // include the rounded handle and metal rim at every angle
-  // At steep angles the whole visible range can lie beyond the input limit.
-  const fitY = y => Math.max(pad - y0, Math.min(H - pad - y1, y));
-  const offset = fitY(0);
-  return {sl: Math.max(-SLIDE_MAX, pad-x0), sr: Math.min(SLIDE_MAX, W-pad-x1),
-          offset, tu: fitY(offset - SHIFT_MAX), td: fitY(offset + SHIFT_MAX)};
+  const handY = PIV.y + t;
+  return Math.min(1, handY / (up + 10), (H - handY) / (down + 10));
 }
 
 // ---------- particles ----------
@@ -222,19 +229,19 @@ function step(a0, s0, t0, a1, s1, t1) {
       }
     }
     if (x[i] < r) { x[i] = r; vx[i] = 0; } else if (x[i] > W - r) { x[i] = W - r; vx[i] = 0; }
-    if (y[i] > H - 16) { y[i] = H - 16; vy[i] = 0; vx[i] *= 0.8; }
-    if (y[i] < -300) { y[i] = -300; vy[i] = 0; }
+    if (lost[i] && y[i] > H - 16) { y[i] = H - 16; vy[i] = 0; vx[i] *= 0.8; }
+    if (y[i] < -GRID_PAD) { y[i] = -GRID_PAD; vy[i] = 0; }
   }
 }
 
 function solveGrains(applyCohesion) {
   head.fill(-1);
   for (let i = 0; i < N; i++) {
-    const cx = Math.min(GX - 1, Math.max(0, (x[i] / CELL) | 0)), cy = Math.min(GY - 1, Math.max(0, (y[i] / CELL) | 0));
+    const cx = Math.min(GX - 1, Math.max(0, (x[i] / CELL) | 0)), cy = Math.min(GY - 1, Math.max(0, ((y[i] + GRID_PAD) / CELL) | 0));
     const c = cx + cy * GX; nxt[i] = head[c]; head[c] = i;
   }
   for (let i = 0; i < N; i++) {
-    const cx = (x[i] / CELL) | 0, cy = (y[i] / CELL) | 0;
+    const cx = (x[i] / CELL) | 0, cy = ((y[i] + GRID_PAD) / CELL) | 0;
     for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
       const X = cx + ox, Y = cy + oy; if (X < 0 || Y < 0 || X >= GX || Y >= GY) continue;
       for (let j = head[X + Y * GX]; j >= 0; j = nxt[j]) if (j > i) {
@@ -507,7 +514,7 @@ function updateDebug(now) {
   const state = counting ? '準備中' : drag ? 'ドラッグ' : !fresh ? 'タッチ' :
     Math.max(Math.abs(vertical.v), Math.abs(horizontal.v)) > 0.025 ? lastDirection : sensor.spin > 0.65 ? '鍋振り' :
     now - lastMove < 700 ? '直前 ' + lastDirection : '停止';
-  $('marker').style.left = (50 - 50 * (pose.t - room(pose.a).offset) / SHIFT_MAX) + '%';
+  $('marker').style.left = (50 - 50 * pose.t / SHIFT_MAX) + '%';
   $('readout').textContent = state + '　前後 ' + signed(Math.round(pose.s), 0) + ' px　高さ ' + signed(Math.round(-pose.t), 0) + ' px';
   if (!fresh) {
     $('values').textContent = sensor ? 'センサー更新待ち' : 'センサー未受信・タッチ操作可';
@@ -618,9 +625,13 @@ function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = '#17100c'; ctx.fillRect(0, 0, cw, ch);
   ctx.setTransform(dpr * sc, 0, 0, dpr * sc, dpr * ox, dpr * oy);
-  // stove: it never moves
-  ctx.fillStyle = '#2b2b2e'; ctx.fillRect(-200, STOVE_Y, W + 400, 160);
-  ctx.fillStyle = '#3c3c40'; ctx.fillRect(-200, STOVE_Y, W + 400, 8);
+  const zoom = viewScale(pose.a, pose.t);
+  ctx.translate(PIV.x + pose.s, PIV.y + pose.t);
+  ctx.scale(zoom, zoom);
+  ctx.translate(-PIV.x - pose.s, -PIV.y - pose.t);
+  // stove
+  ctx.fillStyle = '#2b2b2e'; ctx.fillRect(-2 * W, STOVE_Y, 5 * W, H + GRID_PAD);
+  ctx.fillStyle = '#3c3c40'; ctx.fillRect(-2 * W, STOVE_Y, 5 * W, 8);
   ctx.fillStyle = '#1d1d20'; ctx.fillRect(wok.cx - 130, STOVE_Y - 6, 260, 8);
   // flames
   for (let i = 0; i < 11; i++) {
@@ -632,7 +643,7 @@ function draw() {
   ctx.save();
   ctx.translate(PIV.x + pose.s, PIV.y + pose.t); ctx.rotate(pose.a); ctx.translate(-PIV.x, -PIV.y);
   ctx.strokeStyle = '#5a3b22'; ctx.lineWidth = 16; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(handleStart, wok.rimY - 4); ctx.lineTo(GRIP.x + 20, GRIP.y - 10); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(handleStart.x, handleStart.y); ctx.lineTo(handleEnd.x, handleEnd.y); ctx.stroke();
   const a0 = ARC0, a1 = ARC1;
   ctx.lineWidth = 9; ctx.strokeStyle = '#4a4f57';
   ctx.beginPath(); ctx.arc(wok.cx, wok.cy, wok.R + 4, a0, a1); ctx.stroke();
@@ -678,13 +689,11 @@ function tick(now) {
   } else if (anim.length) ta = anim.shift();
   if (counting) { ta = shift = lift = 0; psi0 = null; anim = []; }
   else {
-    const rm = room(ta);
-    const side = Math.max(rm.sl, Math.min(rm.sr, horizontal.pos + dragSlide));
-    shift += (side - shift) * (1 - Math.exp(-TICK / 0.025));
-    shift = Math.max(rm.sl, Math.min(rm.sr, shift));
-    const target = Math.max(rm.tu, Math.min(rm.td, rm.offset + vertical.pos + dragLift));
-    lift += (target - lift) * (1 - Math.exp(-TICK / 0.025));
-    lift = Math.max(rm.tu, Math.min(rm.td, lift));
+    const side = Math.max(travel.sl, Math.min(travel.sr, horizontal.pos + dragSlide));
+    const target = Math.max(-SHIFT_MAX, Math.min(SHIFT_MAX, vertical.pos + dragLift));
+    const follow = 1 - Math.exp(-TICK / 0.025);
+    shift += (side - shift) * follow;
+    lift += (target - lift) * follow;
   }
   const a0 = pose.a, s0 = pose.s, t0 = pose.t, a1 = ta, s1 = shift, t1 = lift;
   const dyn = Math.min(1, Math.abs(a1 - a0) * 8 + Math.hypot(s1 - s0, t1 - t0) / 6);

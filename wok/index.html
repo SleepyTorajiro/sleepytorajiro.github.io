@@ -67,7 +67,9 @@ button:focus-visible,.btn:focus-visible{outline:3px solid var(--ink);outline-off
 </div></section>
 <script>
 {
-const W = 712, H = 360;
+// ?mode=classic reproduces the first grip-pivot controls for comparison.
+const classic = new URLSearchParams(window.location?.search).get('mode') === 'classic';
+const W = classic ? 640 : 712, H = 360;
 const G = 0.14;                       // gravity in px per substep^2 (2 substeps per frame)
 const N = 230, r = 3.3, D = r * 2;
 // the wok at rest; it is drawn and collided in its own frame, then turned and slid by the pose below
@@ -227,6 +229,8 @@ let gzlp = null;
 const sens = { n: 0, t: 0 }, LOOKAHEAD = 0.012;
 // Horizontal strokes use sensor time so each braking sample is applied once.
 // Position survives a stop. Only a new round or an explicit reset centers it.
+// Keep a wrist flick's transient sway separate from the held push/pull position.
+let sway = 0, swayV = 0, flickUntil = -Infinity;
 const START_A = 0.20, RUN_A = 0.12;
 const slide = { x: 0, v: 0, quiet: 0, elapsed: 0, endX: 0, endT: 0 };
 function stopSlide() {
@@ -234,7 +238,7 @@ function stopSlide() {
 }
 function resetSlide() {
   stopSlide();
-  slide.x = 0; lastMove = -Infinity;
+  sway = swayV = 0; flickUntil = -Infinity; slide.x = 0; lastMove = -Infinity;
 }
 function clipSlide(x) {
   // Keep a short overtravel reserve so reversing a large stroke returns to its origin.
@@ -324,9 +328,10 @@ addEventListener('devicemotion', e => {
   // the hand's own acceleration (m/s^2): what the accelerometer reads minus gravity, turned from the phone's axes to the room's
   const [mx, my] = rot(gin * grav.x - ax, gin * grav.y - ay, turn);
   // Estimate bias only while quiet. Do not learn the braking pulse of a push.
-  if (!slide.elapsed && Math.abs(w) < 0.15 && Math.hypot(mx, my) < (counting ? 0.8 : START_A)) {
+  if (Math.abs(w) < 0.15 && Math.hypot(mx, my) < 0.8) {
     const k = Math.min(1, dt / (counting ? 0.15 : 1.2));
-    bias.x += (mx - bias.x) * k; bias.y += (my - bias.y) * k;
+    if (classic || counting || (!slide.elapsed && Math.hypot(mx, my) < START_A)) bias.x += (mx - bias.x) * k;
+    bias.y += (my - bias.y) * k;
   }
   // A wrist flick also accelerates the phone around the grip. Attenuate this
   // translation, especially vertically, as the pivot already raises the bowl.
@@ -334,8 +339,12 @@ addEventListener('devicemotion', e => {
   // Include deceleration at the instant the wrist stops.
   const steady = 1 / (1 + (Math.max(spin, sensor?.spin ?? 0) / 1.2) ** 2);
   const ahead = turn - Math.max(-0.035, Math.min(0.035, w * LOOKAHEAD));
-  const hx = (mx - bias.x) * (0.25 + 0.75 * steady);
-  if (playing) {
+  // Keep the braking pulse and the return of the wrist in the same channel.
+  if (playing && spin > 0.65) flickUntil = now + 100;
+  const flick = classic || now < flickUntil;
+  const hx = (flick ? clean(mx - bias.x) : mx - bias.x) * (0.25 + 0.75 * steady);
+  if (playing && flick) stopSlide();
+  if (playing && !flick) {
     const elapsed = sensor ? (now - sensor.t) / 1000 : dt;
     if (elapsed > 0.08) stopSlide();
     else updateSlide(hx, Math.max(0, elapsed));
@@ -344,7 +353,7 @@ addEventListener('devicemotion', e => {
       lastMove = now;
     }
   }
-  sensor = { a: limit(ahead, ahead > 0 ? TILT_MAX : -TILT_MIN), turn, spin, hx, mx, w, hasGyro, xyz: [g.x, g.y, g.z],
+  sensor = { a: limit(ahead, ahead > 0 ? TILT_MAX : -TILT_MIN), turn, spin, flick, hx, mx, w, hasGyro, xyz: [g.x, g.y, g.z],
     hy: clean(my - bias.y) * steady, t: now };
   if (now - sens.t > 1000) { $('sensor').textContent = `センサー ${Math.round(sens.n * 1000 / (now - sens.t))}回/秒・ジャイロ${hasGyro ? 'あり' : 'なし'}`; sens.n = 0; sens.t = now; }
   if ($('sensor').dataset.on !== '1') {
@@ -388,8 +397,8 @@ function updateDebug(now) {
   const signed = (v, n = 1) => Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(n) : '―';
   const fresh = sensor && now - sensor.t < 100;
   const edge = Math.abs(pose.s) >= SLIDE_MAX - 2;
-  const state = counting ? '準備中' : !fresh ? '入力なし' : edge ? (slide.x > 0 ? '右端' : '左端') :
-    Math.abs(slide.v) > 0.025 ? lastDirection : slide.elapsed > 0.85 ? '補正待ち' :
+  const state = counting ? '準備中' : !fresh ? '入力なし' : !classic && sensor.flick ? '鍋振り' : edge ? (pose.s > 0 ? '右端' : '左端') :
+    classic ? '初回設定' : Math.abs(slide.v) > 0.025 ? lastDirection : slide.elapsed > 0.85 ? '補正待ち' :
     now - lastMove < 900 ? '直前 ' + lastDirection : '停止';
   $('marker').style.left = (50 + 50 * pose.s / SLIDE_MAX) + '%';
   $('readout').textContent = state + '　鍋 ' + signed(Math.round(pose.s), 0) + ' px';
@@ -399,7 +408,7 @@ function updateDebug(now) {
     return;
   }
   $('values').textContent = '左右加速度 ' + signed(sensor.mx,2) + ' → 補正後 ' + signed(sensor.hx,2) +
-    ' m/s²　推定速度 ' + signed(slide.v,2) + ' m/s';
+    ' m/s²　推定速度 ' + signed((sensor.flick ? 0 : slide.v) + swayV / 1800,2) + ' m/s';
   $('axes').textContent = '重力込み XYZ ' + sensor.xyz.map(v => signed(v)).join(' / ') +
     ' m/s²　傾き ' + signed(sensor.turn * 180 / Math.PI) + '°　回転 ' +
     (sensor.hasGyro ? signed(sensor.w * 180 / Math.PI,0) + '°/s' : 'なし');
@@ -526,7 +535,7 @@ function frame(now) {
 }
 function tick(now) {
   // where the hand puts the wok this step
-  let ta = 0, hy = 0;
+  let ta = 0, hx = 0, hy = 0;
   const live = sensor && now - sensor.t < 500;
   if (!live && $('sensor').dataset.on === '1') {
     $('sensor').dataset.on = '0'; $('sensor').textContent = 'タッチ操作';
@@ -535,7 +544,7 @@ function tick(now) {
   if (live) {
     ta = sensor.a;
     const fresh = now - sensor.t < 80;
-    if (fresh) hy = sensor.hy;
+    if (fresh) { hy = sensor.hy; if (sensor.flick) hx = sensor.hx; }
   }
   else if (anim.length) ta = anim.shift();
   const dtf = TICK;
@@ -547,10 +556,20 @@ function tick(now) {
     const rm = room(ta);
     const raw = slide.x;
     const target = Math.max(rm.sl, Math.min(rm.sr, raw));
-    shift += (target + dragShift - shift) * (1 - Math.exp(-dtf / 0.025));
+    // The original damped response returns to the held position, not screen center.
+    const base = shift - sway;
+    swayV += (1800 * hx - ww * sway - dmp * swayV) * dtf;
+    sway += swayV * dtf;
+    shift = sway + (classic ? dragShift : base + (target + dragShift - base) * (1 - Math.exp(-dtf / 0.025)));
     liftV += (SHIFT_GAIN * hy - ww * lift - dmp * liftV) * dtf; lift += liftV * dtf;
     // the wok stops at the edge of the screen (a hard stop, like hitting the end of your reach)
-    shift = Math.max(rm.sl, Math.min(rm.sr, shift));
+    if (shift < rm.sl || shift > rm.sr) {
+      const bounded = Math.max(rm.sl, Math.min(rm.sr, shift));
+      if (classic) sway = bounded - dragShift;
+      else if (sway * (shift - bounded) > 0) sway -= Math.sign(sway) * Math.min(Math.abs(sway), Math.abs(shift - bounded));
+      shift = bounded;
+      swayV = 0;
+    }
     if (lift < rm.tu) { lift = rm.tu; liftV = Math.max(0, liftV); } else if (lift > rm.td) { lift = rm.td; liftV = Math.min(0, liftV); }
   }
   const a0 = pose.a, s0 = pose.s, t0 = pose.t, a1 = ta, s1 = shift, t1 = lift;

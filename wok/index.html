@@ -51,11 +51,11 @@ button:focus-visible,.btn:focus-visible{outline:3px solid var(--ink);outline-off
   <div id="axes"></div>
 </div>
 <div id="count" hidden>3</div>
-<p id="hint">上にスワイプしてあおる・左右にドラッグで前後</p>
+<p id="hint">上にスワイプしてあおる・右ドラッグで前進、左で後退</p>
 <section class="card" id="turn" hidden><div><h2>横向きにしてください</h2><p>中華鍋は横持ちで遊びます。画面の自動回転がオフなら、オンにしてください。</p></div></section>
 <section class="card" id="start"><div>
 <h2>チャーハンをあおれ</h2>
-<p>スマホを横向きにし、画面をこちらに向けて右端を握ります。カウント中は水平に持って静止。左端をクイッと上げて止め、ゆっくり戻します。左に押すと前進、右に引くと後退します。</p>
+<p>スマホを横向きにし、画面をこちらに向けて右端を握ります。カウント中は水平に持って静止。左端をクイッと上げて止め、ゆっくり戻します。スマホを右に動かすと鍋は前進（←）、左で後退（→）します。</p>
 <button id="go">火をつける</button>
 </div></section>
 <section class="card" id="done" hidden><div>
@@ -391,7 +391,8 @@ addEventListener('devicemotion', e => {
   // Keep the braking pulse and the return of the wrist in the same channel.
   if (playing && spin > 0.65) flickUntil = now + 100;
   const flick = classic || now < flickUntil;
-  const hx = !motion ? 0 : (flick ? clean(mx - bias.x) : mx - bias.x) * (0.25 + 0.75 * steady);
+  // Hand right moves the wok toward its far lip (screen left). Keep raw sensor axes intact.
+  const hx = !motion ? 0 : -(flick ? clean(mx - bias.x) : mx - bias.x) * (0.25 + 0.75 * steady);
   if (playing && flick) stopSlide();
   if (playing && !flick) {
     const elapsed = sensor ? (now - sensor.t) / 1000 : dt;
@@ -408,7 +409,7 @@ addEventListener('devicemotion', e => {
   if ($('sensor').dataset.on !== '1') {
     $('sensor').dataset.on = '1'; sens.t = now; sens.n = 0;
     $('sensor').textContent = classic ? '初回設定' : hasGyro ? '鍋振り：ジャイロ' : '鍋振り：スワイプ';
-    $('hint').textContent = !classic && !hasGyro ? '上にスワイプしてあおる' : '右端を握り、左端を上げて止める・左に押して前進、右に引いて後退';
+    $('hint').textContent = !classic && !hasGyro ? '上にスワイプしてあおる' : '右端を握り、左端を上げて止める・スマホを右に動かすと前進、左で後退';
   }
 });
 // The gyro's turn in the screen plane. By the spec it is rotationRate.alpha in deg/s, but phones differ
@@ -456,7 +457,7 @@ function updateDebug(now) {
     $('axes').textContent = 'スマホを横に持ち、画面を自分に向けてください';
     return;
   }
-  $('values').textContent = '左右加速度 ' + signed(sensor.mx,2) + ' → 補正後 ' + signed(sensor.hx,2) +
+  $('values').textContent = '左右加速度 ' + signed(sensor.mx,2) + ' → 鍋への入力 ' + signed(sensor.hx,2) +
     ' m/s²　推定速度 ' + signed((sensor.flick ? 0 : slide.v) + swayV / 1800,2) + ' m/s';
   $('axes').textContent = '重力込み XYZ ' + sensor.xyz.map(v => signed(v)).join(' / ') +
     (classic ? ' m/s²　傾き ' : ' m/s²　手首 ') + signed(sensor.turn * 180 / Math.PI) + '°' +
@@ -475,7 +476,7 @@ addEventListener('pointerdown', e => { if (e.target?.closest?.('button, a')) ret
 addEventListener('pointermove', e => {
   if (!drag) return;
   if (drag.y - e.clientY > 30 && performance.now() - drag.t < 400) { toss(); drag.y = -1e9; }
-  dragShift = (e.clientX - drag.x) / (sc || 1);
+  dragShift = (drag.x - e.clientX) / (sc || 1);
 });
 addEventListener('pointerup', () => { drag = null; dragShift = 0; });
 addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'ArrowUp') { toss(); e.preventDefault(); } });
@@ -600,7 +601,7 @@ function tick(now) {
   const live = sensor && now - sensor.t < 500;
   if (!live && $('sensor').dataset.on === '1') {
     $('sensor').dataset.on = '0'; $('sensor').textContent = 'タッチ操作';
-    $('hint').textContent = '上にスワイプしてあおる・左右にドラッグで前後';
+    $('hint').textContent = '上にスワイプしてあおる・右ドラッグで前進、左で後退';
   }
   if (live && (classic || sensor.hasGyro)) {
     anim = [];

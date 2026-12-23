@@ -74,10 +74,11 @@ const W = classic ? 640 : 712, H = 360;
 const G = 0.17;                       // gravity in px per substep^2 (2 substeps per frame)
 const N = 230, r = 3.3, D = r * 2;
 // the wok at rest; it is drawn and collided in its own frame, then turned and slid by the pose below
-const wok = { cx: 330, cy: 80, R: 170, rimY: 180, lipY: 150 }; // rimY: the rim on the handle side; lipY: the far side curls up higher, like a real wok
+const wok = { cx: 330, cy: 60, R: 210, rimY: 190, lipY: 160 }; // rimY: the rim on the handle side; lipY: the far side curls up higher, like a real wok
 const ARC0 = Math.asin((wok.rimY - wok.cy) / wok.R), ARC1 = Math.PI - Math.asin((wok.lipY - wok.cy) / wok.R);
 const rimAt = lx => lx < wok.cx ? wok.lipY : wok.rimY;
-const GRIP = { x: 540, y: 176 };
+const handleStart = wok.cx + Math.sqrt(wok.R ** 2 - (wok.rimY - wok.cy) ** 2) - 10;
+const GRIP = { x: 560, y: wok.rimY - 4 };
 const PIV = GRIP; // the renderer and the collision solver rotate around the same hand
 const TILT_MAX = Math.PI / 6, TILT_MIN = -TILT_MAX; // ±30 degrees
 const SLIDE_MAX = 140, SLIDE_GAIN = 1450;
@@ -103,7 +104,11 @@ function toLocal(qx, qy, a, s, t) { const [u, v] = rot(qx - s - PIV.x, qy - t - 
 const pose = { a: 0, s: 0, t: 0 };
 // points on the wok's outline, to keep it on screen
 const OUTLINE = [];
-{ for (let th = ARC0; th <= ARC1 + 1e-6; th += (ARC1 - ARC0) / 16) OUTLINE.push([wok.cx + (wok.R + 8) * Math.cos(th), wok.cy + (wok.R + 8) * Math.sin(th)]); OUTLINE.push([GRIP.x + 24, GRIP.y - 12]); }
+for (let i = 0; i <= 32; i++) {
+  const th = ARC0 + (ARC1 - ARC0) * i / 32;
+  OUTLINE.push([wok.cx + (wok.R + 4) * Math.cos(th), wok.cy + (wok.R + 4) * Math.sin(th)]);
+}
+OUTLINE.push([handleStart, wok.rimY - 4], [GRIP.x + 20, GRIP.y - 10]);
 function room(a) {
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const [px, py] of OUTLINE) {
@@ -111,8 +116,9 @@ function room(a) {
     x0 = Math.min(x0, qx); x1 = Math.max(x1, qx);
     y0 = Math.min(y0, qy); y1 = Math.max(y1, qy);
   }
-  return {sl: Math.max(-SLIDE_MAX, 4-x0), sr: Math.min(SLIDE_MAX, W-4-x1),
-          tu: Math.max(-SHIFT_MAX, 4-y0), td: Math.min(SHIFT_MAX, H-4-y1)};
+  const pad = 10; // include the rounded handle and metal rim at every angle
+  return {sl: Math.max(-SLIDE_MAX, pad-x0), sr: Math.min(SLIDE_MAX, W-pad-x1),
+          tu: Math.max(-SHIFT_MAX, pad-y0), td: Math.min(SHIFT_MAX, H-pad-y1)};
 }
 
 // ---------- particles ----------
@@ -617,13 +623,12 @@ function draw() {
   // the wok, turned and slid by the hand
   ctx.save();
   ctx.translate(PIV.x + pose.s, PIV.y + pose.t); ctx.rotate(pose.a); ctx.translate(-PIV.x, -PIV.y);
-  const hw = Math.sqrt(wok.R * wok.R - (wok.rimY - wok.cy) ** 2);
   ctx.strokeStyle = '#5a3b22'; ctx.lineWidth = 16; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(wok.cx + hw - 10, wok.rimY - 4); ctx.lineTo(GRIP.x + 20, GRIP.y - 10); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(handleStart, wok.rimY - 4); ctx.lineTo(GRIP.x + 20, GRIP.y - 10); ctx.stroke();
   const a0 = ARC0, a1 = ARC1;
   ctx.lineWidth = 9; ctx.strokeStyle = '#4a4f57';
   ctx.beginPath(); ctx.arc(wok.cx, wok.cy, wok.R + 4, a0, a1); ctx.stroke();
-  const gw = ctx.createRadialGradient(wok.cx - 50, wok.cy + 100, 10, wok.cx, wok.cy + 80, 160); gw.addColorStop(0, '#30343a'); gw.addColorStop(1, '#14161a');
+  const gw = ctx.createRadialGradient(wok.cx - 50, wok.rimY, 10, wok.cx, wok.rimY - 20, wok.R - 10); gw.addColorStop(0, '#30343a'); gw.addColorStop(1, '#14161a');
   ctx.fillStyle = gw; ctx.beginPath(); ctx.arc(wok.cx, wok.cy, wok.R, a0, a1); ctx.closePath(); ctx.fill();
   ctx.restore();
   // rice, on screen as it is

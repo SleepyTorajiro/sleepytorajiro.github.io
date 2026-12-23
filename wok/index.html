@@ -74,7 +74,8 @@ const W = classic ? 640 : 712, H = 360;
 const G = 0.17;                       // gravity in px per substep^2 (2 substeps per frame)
 const N = 230, r = 3.3, D = r * 2;
 // the wok at rest; it is drawn and collided in its own frame, then turned and slid by the pose below
-const wok = { cx: 330, cy: 60, R: 210, rimY: 190, lipY: 160 }; // rimY: the rim on the handle side; lipY: the far side curls up higher, like a real wok
+const wok = { cx: 330, cy: 88, R: 192, rimY: 180, lipY: 150 }; // rimY: the rim on the handle side; lipY: the far side curls up higher, like a real wok
+const TOSS_HEIGHT = 90; // Measure tosses from the bottom, independent of rim depth.
 const ARC0 = Math.asin((wok.rimY - wok.cy) / wok.R), ARC1 = Math.PI - Math.asin((wok.lipY - wok.cy) / wok.R);
 const rimAt = lx => lx < wok.cx ? wok.lipY : wok.rimY;
 const handleStart = wok.cx + Math.sqrt(wok.R ** 2 - (wok.rimY - wok.cy) ** 2) - 10;
@@ -695,7 +696,7 @@ function tick(now) {
   pose.a = a1; pose.s = s1; pose.t = t1;
   updateDebug(now);
   let up = 0, inside = 0;
-  for (let i = 0; i < N; i++) if (!lost[i]) { inside++; if (toLocal(x[i], y[i], pose.a, pose.s, pose.t)[1] < wok.rimY - 10) up++; }
+  for (let i = 0; i < N; i++) if (!lost[i]) { inside++; if (toLocal(x[i], y[i], pose.a, pose.s, pose.t)[1] < wok.cy + wok.R - TOSS_HEIGHT) up++; }
   if (!air && up > inside * 0.2) { air = true; if (playing) tosses++; }
   if (air && up < inside * 0.05) air = false;
   if (counting) {

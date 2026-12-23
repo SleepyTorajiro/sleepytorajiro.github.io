@@ -95,6 +95,12 @@ h1{font:400 min(5.9vw,12.5vh,56px)/1.15 var(--sign);white-space:nowrap;text-shad
 #share{background:var(--ink);color:#fff;min-height:54px;padding:8px 22px;border-radius:14px}
 #again{font-size:19px;padding:10px 22px 12px}
 
+#paste{border:0;border-radius:16px;background:var(--deep);color:var(--cream);padding:16px;width:min(92vw,520px);max-height:94vh;overflow:auto;box-shadow:0 8px 0 #0005}
+#paste::backdrop{background:#24140fb0}
+#paste img{display:block;width:auto;max-width:100%;height:auto;max-height:44vh;margin:0 auto;border-radius:8px;user-select:auto;-webkit-user-select:auto;-webkit-touch-callout:default}
+#paste p{margin:12px 0}
+#openX{background:var(--yolk)}
+
 /* rotate */
 #turn{position:fixed;inset:0;z-index:5;background:var(--jade);display:grid;place-content:center;justify-items:center;gap:18px;padding:24px;text-align:center}
 #turn h2{font:400 28px/1.3 var(--sign)}
@@ -159,6 +165,12 @@ h1{font:400 min(5.9vw,12.5vh,56px)/1.15 var(--sign);white-space:nowrap;text-shad
     <div class="row"><button class="main" id="again">もう一度</button><a class="btn" id="share" href="#" target="_blank" rel="noopener">Xでシェア</a></div>
   </div>
 </section>
+
+<dialog id="paste" aria-labelledby="pasteText">
+  <img id="card" alt="結果の画像" width="1200" height="675">
+  <p id="pasteText"></p>
+  <div class="row"><a class="btn" id="openX" href="#" target="_blank" rel="noopener">Xを開く</a><a class="btn" id="save" href="#" download="chuka-nabe.png">画像を保存</a><button id="closePaste">閉じる</button></div>
+</dialog>
 
 <section id="turn" hidden>
   <svg viewBox="0 0 170 170" fill="none" aria-hidden="true"><g id="phone"><rect x="48" y="16" width="74" height="138" rx="14" fill="#fff4da"/><rect x="55" y="23" width="60" height="124" rx="8" fill="#d5371f"/><g transform="rotate(90 85 85)"><path d="M44 78a34 34 0 0 0 62 0z" fill="#24140f"/><path d="M103 80h26" stroke="#24140f" stroke-width="7" stroke-linecap="round"/></g></g></svg>
@@ -759,12 +771,43 @@ function finish() {
   const k = Math.round(kept() * 100), d = doneness();
   const t = resultTitle(k, d, tosses);
   $('title').textContent = t; $('score').textContent = d.good + '%'; fillBar($('sum'), d);
-  $('detail').innerHTML = [['あおり', tosses + '回'], ['焦げ', d.burnt + '%'], ['生焼け', d.raw + '%'], ['鍋の中', k + '%']].map(([n, v]) => `<div><dt>${n}</dt><dd>${v}</dd></div>`).join('');
+  const facts = [['あおり', tosses + '回'], ['焦げ', d.burnt + '%'], ['生焼け', d.raw + '%'], ['鍋の中', k + '%']];
+  $('detail').innerHTML = facts.map(([n, v]) => `<div><dt>${n}</dt><dd>${v}</dd></div>`).join('');
   $('rays').hidden = d.good < 80;
-  $('share').href = 'https://x.com/intent/post?text=' + encodeURIComponent(`中華鍋を${tosses}回あおって、ちょうど良い焼き加減のご飯${d.good}%（焦げ${d.burnt}%）。称号「${t}」`) + '&url=' + encodeURIComponent('https://sleepytorajiro.github.io/wok/');
+  post.text = `中華鍋を${tosses}回あおって、ちょうど良い焼き加減のご飯${d.good}%（焦げ${d.burnt}%）。称号「${t}」`;
+  $('share').href = 'https://x.com/intent/post?text=' + encodeURIComponent(post.text) + '&url=' + encodeURIComponent(PAGE);
   $('done').hidden = false;
   paintDish();
+  // Make the picture now: sharing has to follow the tap at once, with the file ready.
+  post.file = null;
+  const round = ++post.round;
+  const words = '中華鍋あおりちょうど良い%0123456789' + t + facts.flat().join('');
+  const lettering = document.fonts?.load?.('40px "Dela Gothic One"', words).catch(() => {});
+  setTimeout(async () => {
+    await Promise.race([lettering, new Promise(done => setTimeout(done, 1500))]); // don't wait long on a slow line
+    if (round !== post.round) return;
+    shareCard(t, d.good + '%', facts, d.good >= 80).toBlob(b => { if (b && round === post.round) post.file = new File([b], 'chuka-nabe.png', { type: 'image/png' }); }, 'image/png');
+  }, 500);
 }
+// A link to X cannot carry a picture. Phones hand the file to the X app through the share sheet;
+// elsewhere the picture is copied, ready to paste into the post.
+const PAGE = 'https://sleepytorajiro.github.io/wok/';
+const post = { text: '', file: null, round: 0, preview: '' };
+$('share').addEventListener('click', async e => {
+  const file = post.file; if (!file) return; // no picture: the plain link still works
+  e.preventDefault();
+  const data = { files: [file], text: post.text + '\n' + PAGE };
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.(data)) {
+    try { await navigator.share(data); return; } catch (err) { if (err.name === 'AbortError') return; }
+  }
+  let copied = false;
+  try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': file })]); copied = true; } catch (_) {}
+  URL.revokeObjectURL(post.preview); post.preview = URL.createObjectURL(file);
+  $('card').src = $('save').href = post.preview; $('openX').href = $('share').href;
+  $('pasteText').textContent = copied ? '画像をコピーしました。Xの投稿画面で貼り付けてください' + (matchMedia('(pointer: coarse)').matches ? '。' : '（Ctrl+V、Macは⌘V）。') : '画像を保存して、Xの投稿画面で添付してください。';
+  $('paste').showModal();
+});
+$('closePaste').addEventListener('click', () => $('paste').close());
 
 // ---------- drawing ----------
 const cv = $('stage'), ctx = cv.getContext('2d');
@@ -1074,9 +1117,11 @@ function draw() {
 function paintDish() {
   const c = $('dish'), w = c.clientWidth, h = c.clientHeight; if (!w || !h) return;
   c.width = w * dpr; c.height = h * dpr;
-  const g = c.getContext('2d'), u = Math.min(w / 420, h / 330), k = u * dpr;
+  servePlate(c.getContext('2d'), w * dpr / 2, h * dpr * 0.56, Math.min(w / 420, h / 330) * dpr);
+}
+function servePlate(g, cx, cy, k) { // k: canvas px per unit; the plate is about 400 units wide
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const base = () => g.setTransform(k, 0, 0, k, w * dpr / 2, h * dpr * 0.56);
+  const base = () => g.setTransform(k, 0, 0, k, cx, cy);
   const oval = (px, py, rx, ry, fill) => { g.fillStyle = fill; g.beginPath(); g.ellipse(px, py, rx, ry, 0, 0, TAU); g.fill(); };
   base();
   oval(8, 62, 192, 74, '#6d1509'); oval(0, 48, 190, 74, '#b9ad97');
@@ -1104,7 +1149,37 @@ function paintDish() {
     base(); g.save(); g.globalAlpha = 0.2; // shade away from the light
     g.beginPath(); g.moveTo(rx * 0.35, by - dome * 0.93); g.bezierCurveTo(rx * 0.7, by - dome * 0.9, rx, by - dome * 0.7, rx, by); g.bezierCurveTo(rx * 0.95, by + ry * 0.6, rx * 0.6, by + ry * 0.9, rx * 0.2, by + ry); g.bezierCurveTo(rx * 0.75, by, rx * 0.8, by - dome * 0.5, rx * 0.35, by - dome * 0.93); g.fillStyle = '#4a1c08'; g.fill(); g.restore();
   }
+  base();
   out.slice(0, 90).forEach((i, n) => { const a = rnd() * TAU, d = 1.02 + rnd() * 0.16; put(i, Math.cos(a) * 190 * d, 52 + Math.sin(a) * 74 * d, 1.05); });
+}
+// The picture attached to a post: 1200 x 675, the shape X shows without cropping.
+function shareCard(title, score, facts, bright) {
+  const c = canvas(1200, 675), g = c.getContext('2d'), sign = '"Dela Gothic One","Hiragino Sans","Noto Sans JP",sans-serif';
+  g.fillStyle = '#d5371f'; g.fillRect(0, 0, 1200, 675);
+  if (bright) {
+    g.fillStyle = '#e85a2c';
+    for (let i = 0; i < 24; i++) { const a = i * TAU / 24; g.beginPath(); g.moveTo(860, 350); g.arc(860, 350, 1200, a, a + TAU / 48); g.fill(); }
+  }
+  g.save(); servePlate(g, 860, 372, 1.55); g.restore(); g.setTransform(1, 0, 0, 1, 0, 0);
+  const write = (t, px, py, size, color, drop) => {
+    g.font = `400 ${size}px ${sign}`;
+    if (drop) { g.fillStyle = '#94200f'; g.fillText(t, px, py + size * 0.07); }
+    g.fillStyle = color; g.fillText(t, px, py);
+  };
+  g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+  write('中華鍋あおり', 60, 96, 38, '#ffc93c');
+  let size = 84; g.font = `400 ${size}px ${sign}`; size = Math.min(size, size * 500 / g.measureText(title).width);
+  write(title, 56, 226, size, '#fff4da', true);
+  write('ちょうど良い', 60, 306, 30, '#fff4da');
+  write(score, 52, 448, 142, '#ffc93c', true);
+  facts.forEach(([n, v], i) => {
+    const px = 60 + (i % 2) * 235, py = 520 + (i >> 1) * 54;
+    write(n, px, py, 25, '#fff4da'); const w = g.measureText(n).width; write(v, px + w + 14, py, 35, '#fff4da');
+  });
+  g.fillStyle = '#94200f'; g.fillRect(0, 643, 1200, 32);
+  g.strokeStyle = '#ffc93c'; g.lineWidth = 3;
+  for (let tx = 2; tx < 1200; tx += 30) { g.beginPath(); g.moveTo(tx, 670); g.lineTo(tx + 27, 670); g.lineTo(tx + 27, 648); g.lineTo(tx + 6, 648); g.lineTo(tx + 6, 663); g.lineTo(tx + 20, 663); g.lineTo(tx + 20, 655); g.lineTo(tx + 13, 655); g.stroke(); }
+  return c;
 }
 
 // Behind the title the wok tosses a golden serving by itself. start() replaces it with raw rice.

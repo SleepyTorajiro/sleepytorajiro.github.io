@@ -123,7 +123,7 @@ const HEAT = 1 / 2000;                // heat gained per substep while touching 
 let cooking = false;
 const head = new Int32Array(GX * GY), nxt = new Int32Array(N), stk = new Float32Array(N), vtop = new Float32Array(N), ox0 = new Float32Array(N), oy0 = new Float32Array(N);
 const PBD = 0;                        // 1: speed from actual movement (see the end of step)
-const RESTITUTION = 0.55, GRAIN_FRICTION = 0.06;
+const RESTITUTION = 0.15, GRAIN_FRICTION = 0.06;
 const prevP = { a: 0, s: 0, t: 0 }; // the wok's pose one substep earlier, to know how fast it was moving before
 function reset() {
   pose.a = 0; pose.s = 0; pose.t = 0; prevP.a = 0; prevP.s = 0; prevP.t = 0;

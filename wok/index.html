@@ -614,10 +614,22 @@ function doneness() {
   // A perfect score requires every grain to be cooked and still in the wok.
   return { raw: Math.round(raw * 100 / N), good: Math.floor(good * 100 / N), burnt: Math.round(burnt * 100 / N) };
 }
+function resultTitle(remaining, { good, burnt, raw }, tossCount) {
+  if (remaining < 60) return '床がチャーハン';
+  if (burnt >= 30) return '真っ黒チャーハン';
+  if (raw >= 50) return '生焼けチャーハン';
+  if (tossCount >= 20) {
+    if (good >= 95) return 'チャーハンの神様';
+    if (good >= 90) return 'チャーハン王';
+    if (good >= 80) return '鍋振り名人';
+    if (good >= 70) return '中華の鉄人';
+  }
+  return good >= 50 ? 'パラパラ' : 'まだら焼き';
+}
 function finish() {
   playing = false; cooking = false; $('debugToggle').hidden = $('center').hidden = $('retry').hidden = true; showDebug();
   const k = Math.round(kept() * 100), d = doneness();
-  const t = k < 60 ? '床がチャーハン' : d.burnt >= 30 ? '真っ黒チャーハン' : d.raw >= 50 ? '生焼けチャーハン' : d.good >= 70 && tosses >= 20 ? '中華の鉄人' : d.good >= 50 ? 'パラパラ' : 'まだら焼き';
+  const t = resultTitle(k, d, tosses);
   $('title').textContent = t; $('res').textContent = 'ちょうど良い ' + d.good + '%';
   $('detail').textContent = `${tosses}回あおった。焦げ ${d.burnt}%・生焼け ${d.raw}%・鍋に残ったご飯 ${k}%`;
   $('share').href = 'https://x.com/intent/post?text=' + encodeURIComponent(`中華鍋を${tosses}回あおって、ちょうど良い焼き加減のご飯${d.good}%（焦げ${d.burnt}%）。称号「${t}」`);

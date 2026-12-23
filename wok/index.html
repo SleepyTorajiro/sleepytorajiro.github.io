@@ -85,7 +85,7 @@ const SHIFT_MAX = 60;                 // px: the farthest the wok moves up and d
 const LIFT_GAIN = 1000; // pixels per metre of vertical travel
 const STOVE_Y = H - 60;
 const UP_MAX = 6, SIDE_MAX = 2.5;      // px per substep: the fastest the rice can fly up and sideways
-const PAN_FRICTION = 0.09;             // Coulomb friction coefficient between rice and wok
+const PAN_FRICTION = 0.15;             // Coulomb friction coefficient between rice and wok
 const LAUNCH = 2.2;                   // flick and stop: the rice flies off at this many times the wok's top speed in the swing
 const STICKY = 0.45;                  // raw rice is sticky and clumps; it loosens up as it cooks, fully separate at this heat
 const TICK = 1 / 60;                  // physics runs at 60 steps a second on any screen (60, 90, 120 Hz)
@@ -93,7 +93,8 @@ function limit(t, lim) { // follows the hand 1:1, and only eases off near the ed
   const k = 0.8 * lim, m = Math.abs(t); if (m <= k) return t;
   return Math.sign(t) * (k + (lim - k) * Math.tanh((m - k) / (lim - k)));
 }
-const CELL = D, GX = Math.ceil(W / CELL) + 1, GY = Math.ceil(H / CELL) + 1;
+const STICK_R = D * 1.08;              // maximum range of grain cohesion
+const CELL = STICK_R, GX = Math.ceil(W / CELL) + 1, GY = Math.ceil(H / CELL) + 1;
 const $ = id => document.getElementById(id);
 function rot(x, y, a) { const c = Math.cos(a), s = Math.sin(a); return [x * c - y * s, x * s + y * c]; }
 function wrap(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
@@ -122,8 +123,7 @@ const HEAT = 1 / 2000;                // heat gained per substep while touching 
 let cooking = false;
 const head = new Int32Array(GX * GY), nxt = new Int32Array(N), stk = new Float32Array(N), vtop = new Float32Array(N), ox0 = new Float32Array(N), oy0 = new Float32Array(N);
 const PBD = 0;                        // 1: speed from actual movement (see the end of step)
-const TOUCH = D * 1.05, COUPLE = 0.25;  // grains this close are touching; how strongly they share speed
-const STICK_R = D * 1.35;              // how close two grains must be to stick
+const RESTITUTION = 0.55, GRAIN_FRICTION = 0.06;
 const prevP = { a: 0, s: 0, t: 0 }; // the wok's pose one substep earlier, to know how fast it was moving before
 function reset() {
   pose.a = 0; pose.s = 0; pose.t = 0; prevP.a = 0; prevP.s = 0; prevP.t = 0;
@@ -208,18 +208,26 @@ function step(a0, s0, t0, a1, s1, t1) {
           const d = Math.sqrt(d2), p = (D - d) * 0.5, nx = dx / d, ny = dy / d;
           x[i] -= nx * p; y[i] -= ny * p; x[j] += nx * p; y[j] += ny * p;
           const rv = (vx[j] - vx[i]) * nx + (vy[j] - vy[i]) * ny;
-          if (rv < 0) { const imp = rv * 0.5; vx[i] += nx * imp; vy[i] += ny * imp; vx[j] -= nx * imp; vy[j] -= ny * imp; }
-        }
-        if (d2 < TOUCH * TOUCH && d2 > 1e-6) { // touching grains drag each other along, so the whole pile rides with the wok
-          const ux = (vx[j] - vx[i]) * COUPLE, uy = (vy[j] - vy[i]) * COUPLE;
-          vx[i] += ux; vy[i] += uy; vx[j] -= ux; vy[j] -= uy;
+          if (rv < 0) {
+            // Equal masses: dissipate normal impact but allow layers to shear.
+            const bounce = RESTITUTION * Math.min(1, -rv / 0.75);
+            const impulse = -0.5 * (1 + bounce) * rv;
+            const slip = (vy[j] - vy[i]) * nx - (vx[j] - vx[i]) * ny;
+            const cap = GRAIN_FRICTION * impulse;
+            const friction = Math.max(-cap, Math.min(cap, slip * 0.5));
+            const ix = nx * impulse + ny * friction, iy = ny * impulse - nx * friction;
+            vx[i] -= ix; vy[i] -= iy; vx[j] += ix; vy[j] += iy;
+          }
         }
         const st = Math.min(stk[i], stk[j]);
-        if (st > 0 && d2 < STICK_R * STICK_R && d2 > 1e-6) { // sticky rice: neighbours hold on to each other and move together
+        if (st > 0 && d2 < STICK_R * STICK_R && d2 > D * D) {
           const d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
-          if (d > D) { const p = (d - D) * 0.12 * st; x[i] += nx * p; y[i] += ny * p; x[j] -= nx * p; y[j] -= ny * p; }
-          const k = 0.12 * st, ux = (vx[j] - vx[i]) * k, uy = (vy[j] - vy[i]) * k;
-          vx[i] += ux; vy[i] += uy; vx[j] -= ux; vy[j] -= uy;
+          // Weak cohesion breaks when separating rapidly. No tangential glue.
+          const opening = (vx[j] - vx[i]) * nx + (vy[j] - vy[i]) * ny;
+          if (opening > 0 && opening < 0.35) {
+            const pull = Math.min(0.5 * opening, 0.04 * st * (STICK_R - d));
+            vx[i] += nx * pull; vy[i] += ny * pull; vx[j] -= nx * pull; vy[j] -= ny * pull;
+          }
         }
       }
     }
